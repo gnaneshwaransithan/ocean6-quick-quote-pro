@@ -26,7 +26,10 @@ import {
   INDIAN_STATES_AND_UTS,
   MEAL_PLAN_LABELS,
 } from "@/lib/constants/india";
-import { detectDestinationSuggestions } from "@/lib/constants/destination-lookup";
+import {
+  detectDestinationSuggestions,
+  detectUniqueStateForDestination,
+} from "@/lib/constants/destination-lookup";
 import {
   calculateQuotation,
   type AdditionalCostItemInput,
@@ -147,19 +150,19 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
   const [checkInDate, setCheckInDate] = useState(initialQuote?.checkInDate ?? defaultCheckIn);
   const [checkOutDate, setCheckOutDate] = useState(initialQuote?.checkOutDate ?? defaultCheckOut);
 
-  // Accommodation state
+  // Accommodation state (manual selection required for new quotes)
   const [roomCount, setRoomCount] = useState(initialQuote?.roomCount ?? 1);
-  const [occupancyType, setOccupancyType] = useState<OccupancyTypeInput>(
-    initialQuote?.occupancyType ?? "DOUBLE"
+  const [occupancyType, setOccupancyType] = useState<OccupancyTypeInput | "">(
+    initialQuote?.occupancyType ?? ""
   );
   const [singleRooms, setSingleRooms] = useState(initialQuote?.singleRooms ?? 0);
   const [doubleRooms, setDoubleRooms] = useState(initialQuote?.doubleRooms ?? 1);
   const [tripleRooms, setTripleRooms] = useState(initialQuote?.tripleRooms ?? 0);
   const [accommodationCategoryCode, setAccommodationCategoryCode] = useState(
-    initialQuote?.accommodationCategoryCode ?? "DELUXE"
+    initialQuote?.accommodationCategoryCode ?? ""
   );
-  const [mealPlan, setMealPlan] = useState<MealPlanInput>(initialQuote?.mealPlan ?? "CP");
-  const [roomType, setRoomType] = useState(initialQuote?.roomType ?? "AC");
+  const [mealPlan, setMealPlan] = useState<MealPlanInput | "">(initialQuote?.mealPlan ?? "");
+  const [roomType, setRoomType] = useState(initialQuote?.roomType ?? "");
   const [extraBeds, setExtraBeds] = useState(initialQuote?.extraBeds ?? 0);
   const [roomRateOverride, setRoomRateOverride] = useState<string>(
     initialQuote?.roomRateOverride ?? ""
@@ -168,12 +171,15 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     initialQuote?.extraBedRateOverride ?? ""
   );
 
-  // Transportation state
+  // Transportation state (optional — tick checkbox to enable cab/vehicle costing)
+  const [includeTransport, setIncludeTransport] = useState<boolean>(
+    isEditing ? Boolean(initialQuote?.vehicleCategoryCode) : false
+  );
   const [vehicleCategoryCode, setVehicleCategoryCode] = useState(
-    initialQuote?.vehicleCategoryCode ?? "ETIOS_DZIRE"
+    initialQuote?.vehicleCategoryCode ?? ""
   );
   const [vehicleCount, setVehicleCount] = useState(initialQuote?.vehicleCount ?? 1);
-  const [vehicleType, setVehicleType] = useState(initialQuote?.vehicleType ?? "AC");
+  const [vehicleType, setVehicleType] = useState(initialQuote?.vehicleType ?? "");
   const [vehicleRateOverride, setVehicleRateOverride] = useState<string>(
     initialQuote?.vehicleRateOverride ?? ""
   );
@@ -211,6 +217,8 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
 
   // UI state
   const [activeTab, setActiveTab] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [hasEnteredPricing, setHasEnteredPricing] = useState<boolean>(isEditing);
+  const [tabErrors, setTabErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [savedQuote, setSavedQuote] = useState<{ id: string; quoteId: string } | null>(
     initialQuote ? { id: initialQuote.id, quoteId: initialQuote.quoteId } : null
@@ -253,35 +261,36 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
         checkInDate,
         checkOutDate,
         roomCount,
-        occupancyType,
+        occupancyType: (occupancyType || "DOUBLE") as OccupancyTypeInput,
         singleRooms,
         doubleRooms,
         tripleRooms,
-        accommodationCategoryCode,
+        accommodationCategoryCode: accommodationCategoryCode || "DELUXE",
         roomRateOverride:
           canOverride && roomRateOverride.trim() !== ""
             ? Number(roomRateOverride)
             : null,
-        mealPlan,
-        roomType,
+        mealPlan: (mealPlan || "CP") as MealPlanInput,
+        roomType: roomType || "AC",
         extraBeds,
         extraBedRateOverride:
           canOverride && extraBedRateOverride.trim() !== ""
             ? Number(extraBedRateOverride)
             : null,
-        vehicleCategoryCode,
+        vehicleCategoryCode: vehicleCategoryCode || "ETIOS_DZIRE",
         vehicleCount,
         vehicleRateOverride:
           canOverride && vehicleRateOverride.trim() !== ""
             ? Number(vehicleRateOverride)
             : null,
         overrideIncludesRegionalSurcharge,
-        vehicleType,
+        vehicleType: vehicleType || "AC",
         transportInclusions,
         additionalCosts,
         discountType,
         discountValue,
         allowPastCheckInDate: isEditing,
+        includeTransport,
       },
       pricingConfig
     );
@@ -308,6 +317,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     roomType,
     extraBeds,
     extraBedRateOverride,
+    includeTransport,
     vehicleCategoryCode,
     vehicleCount,
     vehicleRateOverride,
@@ -321,6 +331,11 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     pricingConfig,
   ]);
 
+  const pricingReady =
+    hasEnteredPricing &&
+    Boolean(accommodationCategoryCode) &&
+    (!includeTransport || Boolean(vehicleCategoryCode));
+
   const filteredStates = useMemo(() => {
     const q = stateSearch.trim().toLowerCase();
     if (!q) return INDIAN_STATES_AND_UTS;
@@ -331,6 +346,36 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     () => detectDestinationSuggestions(effectiveDestinations),
     [effectiveDestinations]
   );
+
+  function clearTabError(key: string) {
+    setTabErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  }
+
+  function syncStayDaysToDates(
+    prevDays: StayDayDraft[],
+    nextCheckIn: string,
+    nextCheckOut: string
+  ): StayDayDraft[] {
+    // Keep only entries explicitly added by the user, clamped within the new trip date range
+    return prevDays
+      .filter((d) => d.stayDate >= nextCheckIn && d.stayDate <= nextCheckOut)
+      .map((d) => ({
+        ...d,
+        checkOutDate:
+          d.checkOutDate && d.checkOutDate <= nextCheckOut
+            ? d.checkOutDate >= d.stayDate
+              ? d.checkOutDate
+              : d.stayDate
+            : d.stayDate <= nextCheckOut
+              ? nextCheckOut
+              : d.stayDate,
+      }));
+  }
 
   function handleChildrenChange(next: number) {
     const count = Math.max(0, Math.min(50, next));
@@ -344,14 +389,36 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
 
   function handleNightsChange(nextNights: number) {
     const n = Math.max(1, nextNights);
-    setCheckOutDate(addDaysISO(checkInDate, n));
+    const nextOut = addDaysISO(checkInDate, n);
+    setCheckOutDate(nextOut);
+    clearTabError("checkOutDate");
+    setStayDays((prev) =>
+      prev.length > 0 ? syncStayDaysToDates(prev, checkInDate, nextOut) : prev
+    );
   }
 
   function handleCheckInChange(nextDate: string) {
     setCheckInDate(nextDate);
-    if (diffDaysISO(nextDate, checkOutDate) < 1) {
-      setCheckOutDate(addDaysISO(nextDate, Math.max(1, nights || 1)));
+    clearTabError("checkInDate");
+    const nextOut =
+      diffDaysISO(nextDate, checkOutDate) < 1
+        ? addDaysISO(nextDate, Math.max(1, nights || 1))
+        : checkOutDate;
+    if (nextOut !== checkOutDate) {
+      setCheckOutDate(nextOut);
+      clearTabError("checkOutDate");
     }
+    setStayDays((prev) =>
+      prev.length > 0 ? syncStayDaysToDates(prev, nextDate, nextOut) : prev
+    );
+  }
+
+  function handleCheckOutChange(nextDate: string) {
+    setCheckOutDate(nextDate);
+    clearTabError("checkOutDate");
+    setStayDays((prev) =>
+      prev.length > 0 ? syncStayDaysToDates(prev, checkInDate, nextDate) : prev
+    );
   }
 
   function addDestinationTag() {
@@ -360,13 +427,232 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     if (!destinations.includes(trimmed)) {
       setDestinations((prev) => [...prev, trimmed]);
     }
+    clearTabError("destinations");
+
+    // Automatically populate confident, unambiguous state for destination
+    const detectedState = detectUniqueStateForDestination(trimmed);
+    if (detectedState) {
+      setSelectedStates((prev) =>
+        prev.includes(detectedState) ? prev : [...prev, detectedState]
+      );
+      clearTabError("states");
+    }
     setDestinationInput("");
   }
 
   function toggleState(st: string) {
-    setSelectedStates((prev) =>
-      prev.includes(st) ? prev.filter((x) => x !== st) : [...prev, st]
-    );
+    setSelectedStates((prev) => {
+      const next = prev.includes(st) ? prev.filter((x) => x !== st) : [...prev, st];
+      if (next.length > 0) clearTabError("states");
+      return next;
+    });
+  }
+
+  function validateTab(tabId: 1 | 2 | 3 | 4 | 5): {
+    valid: boolean;
+    errors: Record<string, string>;
+    firstMessage: string | null;
+    firstFieldId: string | null;
+  } {
+    const errors: Record<string, string> = {};
+    let firstFieldId: string | null = null;
+    const addErr = (key: string, msg: string, fieldId?: string) => {
+      errors[key] = msg;
+      if (!firstFieldId) firstFieldId = fieldId ?? key;
+    };
+
+    if (tabId === 1) {
+      if (!guestName.trim()) {
+        addErr("guestName", "Guest name is required.", "guestName");
+      }
+      if (!whatsappNumber.trim() || !phoneCheck.valid) {
+        addErr(
+          "whatsappNumber",
+          phoneCheck.error ?? "Enter a valid WhatsApp number.",
+          "whatsappNumber"
+        );
+      }
+      if (adults < 1) {
+        addErr("adults", "At least 1 adult is required.", "adults");
+      }
+      if (guestEmail.trim()) {
+        const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail.trim());
+        if (!emailOk) {
+          addErr("guestEmail", "Enter a valid email address.", "guestEmail");
+        }
+      }
+    } else if (tabId === 2) {
+      if (effectiveDestinations.length === 0) {
+        addErr("destinations", "Enter at least one destination.", "destInput");
+      }
+      if (selectedStates.length === 0) {
+        addErr(
+          "states",
+          "Select at least one Indian State / UT.",
+          "stateSearchInput"
+        );
+      }
+      if (!pickupPoint.trim()) {
+        addErr("pickupPoint", "Pickup point is required.", "pickupPoint");
+      }
+      if (!samePickupDrop && !dropPoint.trim()) {
+        addErr("dropPoint", "Drop point is required.", "dropPoint");
+      }
+      if (!checkInDate) {
+        addErr("checkInDate", "Check-in date is required.", "checkInDate");
+      } else if (!isEditing && checkInDate < defaultCheckIn) {
+        addErr(
+          "checkInDate",
+          "Check-in date must be tomorrow or later.",
+          "checkInDate"
+        );
+      }
+      if (!checkOutDate || diffDaysISO(checkInDate, checkOutDate) < 1) {
+        addErr(
+          "checkOutDate",
+          "Check-out date must be after check-in date.",
+          "checkOutDate"
+        );
+      }
+    } else if (tabId === 3) {
+      if (stayDays.length === 0) {
+        addErr(
+          "stayDaysIncomplete",
+          "Click 'Add Day' to add at least one stay entry before continuing."
+        );
+      }
+
+      for (const sd of stayDays) {
+        const out = sd.checkOutDate || sd.stayDate;
+        if (!sd.stayDate) {
+          addErr(
+            `stayDay_${sd.id}_stayDate`,
+            "Check-in date is required.",
+            `stayDay_${sd.id}_stayDate`
+          );
+        } else if (sd.stayDate < checkInDate || sd.stayDate > checkOutDate) {
+          addErr(
+            `stayDay_${sd.id}_stayDate`,
+            "Check-in must be within trip dates.",
+            `stayDay_${sd.id}_stayDate`
+          );
+        }
+        if (!out || out < sd.stayDate || out > checkOutDate) {
+          addErr(
+            `stayDay_${sd.id}_checkOutDate`,
+            "Check-out must be between check-in and trip end date.",
+            `stayDay_${sd.id}_checkOutDate`
+          );
+        }
+        if (!sd.destination.trim()) {
+          addErr(
+            `stayDay_${sd.id}_destination`,
+            "Destination is required.",
+            `stayDay_${sd.id}_destination`
+          );
+        }
+        if (!sd.propertyName.trim()) {
+          addErr(
+            `stayDay_${sd.id}_propertyName`,
+            "Hotel / property is required.",
+            `stayDay_${sd.id}_propertyName`
+          );
+        }
+        if (!sd.roomType.trim()) {
+          addErr(
+            `stayDay_${sd.id}_roomType`,
+            "Room type is required.",
+            `stayDay_${sd.id}_roomType`
+          );
+        }
+      }
+    } else if (tabId === 4) {
+      if (!accommodationCategoryCode) {
+        addErr("accommodationCategoryCode", "Select an accommodation category.", "accCat");
+      }
+      if (roomCount < 1) {
+        addErr("roomCount", "At least 1 room is required.", "roomCount");
+      }
+      if (!occupancyType) {
+        addErr("occupancyType", "Select room occupancy.", "occupancy");
+      }
+      if (!mealPlan) {
+        addErr("mealPlan", "Select a meal plan.", "mealPlan");
+      }
+      if (!roomType) {
+        addErr("roomType", "Select a room type.", "roomType");
+      }
+      if (includeTransport) {
+        if (!vehicleCategoryCode) {
+          addErr("vehicleCategoryCode", "Select a vehicle category.", "vehCat");
+        }
+        if (vehicleCount < 1) {
+          addErr("vehicleCount", "At least 1 vehicle is required.", "vehCount");
+        }
+        if (!vehicleType) {
+          addErr("vehicleType", "Select a vehicle type.", "vehType");
+        }
+      }
+      if (accommodationCategoryCode && (!includeTransport || vehicleCategoryCode)) {
+        for (const e of calculation.errors) {
+          if (/room|occupancy|vehicle|capacity/i.test(e.message)) {
+            addErr(e.field || "transport", e.message);
+          }
+        }
+      }
+    }
+
+    const keys = Object.keys(errors);
+    return {
+      valid: keys.length === 0,
+      errors,
+      firstMessage: keys.length > 0 ? errors[keys[0]] : null,
+      firstFieldId,
+    };
+  }
+
+  function goToTab(targetTab: 1 | 2 | 3 | 4 | 5) {
+    // Allow freely revisiting previous tabs for editing
+    if (targetTab <= activeTab) {
+      setFeedback(null);
+      setActiveTab(targetTab);
+      return;
+    }
+
+    // Validate sequentially through every tab before the target
+    for (let t = activeTab; t < targetTab; t++) {
+      const tabToCheck = t as 1 | 2 | 3 | 4 | 5;
+      const check = validateTab(tabToCheck);
+      if (!check.valid) {
+        setTabErrors(check.errors);
+        setActiveTab(tabToCheck);
+        setFeedback({
+          type: "error",
+          message:
+            check.firstMessage ||
+            `Please complete required fields in Step ${tabToCheck} before proceeding.`,
+        });
+        if (check.firstFieldId) {
+          const fid = check.firstFieldId;
+          requestAnimationFrame(() => {
+            const el = document.getElementById(fid);
+            if (el) {
+              el.focus();
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+          });
+        }
+        return;
+      }
+    }
+
+    // Do NOT auto-populate stay entries; user clicks Add Day manually
+    if (targetTab >= 4) {
+      setHasEnteredPricing(true);
+    }
+    setTabErrors({});
+    setFeedback(null);
+    setActiveTab(targetTab);
   }
 
   function addAdditionalCostRow() {
@@ -412,18 +698,18 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
       totalPax: calculation.totalPax,
       roomCount,
       accommodationCategoryName: calculation.accommodationCategoryName,
-      roomType,
+      roomType: roomType || "AC",
       occupancyLabel: formatOccupancyLabel({
-        occupancyType,
+        occupancyType: (occupancyType || "DOUBLE") as OccupancyTypeInput,
         singleRooms,
         doubleRooms,
         tripleRooms,
       }),
-      mealPlan,
+      mealPlan: (mealPlan || "CP") as MealPlanInput,
       extraBeds,
       vehicleCategoryName: calculation.vehicleCategoryName,
       vehicleCount,
-      vehicleType,
+      vehicleType: vehicleType || "AC",
       transportInclusions,
       netQuotation: calculation.netQuotation,
       perPersonCost: calculation.perPersonCost,
@@ -464,6 +750,14 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     if (selectedStates.length === 0) return "Select at least one Indian State / UT.";
     if (!pickupPoint.trim()) return "Pickup point is mandatory.";
     if (!samePickupDrop && !dropPoint.trim()) return "Drop point is mandatory.";
+    if (!accommodationCategoryCode) return "Select an accommodation category.";
+    if (!occupancyType) return "Select room occupancy.";
+    if (!mealPlan) return "Select a meal plan.";
+    if (!roomType) return "Select a room type.";
+    if (includeTransport) {
+      if (!vehicleCategoryCode) return "Select a vehicle category.";
+      if (!vehicleType) return "Select a vehicle type.";
+    }
     if (!calculation.valid) return calculation.errors[0]?.message ?? "Fix validation errors before proceeding.";
     return null;
   }
@@ -521,30 +815,35 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
           nights: Math.max(1, calculation.nights),
           days: Math.max(2, calculation.days),
           roomCount,
-          occupancyType,
+          occupancyType: (occupancyType || "DOUBLE") as OccupancyTypeInput,
           singleRooms,
           doubleRooms,
           tripleRooms,
-          accommodationCategoryCode,
+          accommodationCategoryCode: accommodationCategoryCode || "DELUXE",
           roomRateOverride:
             canOverride && roomRateOverride.trim() !== ""
               ? Number(roomRateOverride)
               : null,
-          mealPlan,
-          roomType,
+          mealPlan: (mealPlan || "CP") as MealPlanInput,
+          roomType: roomType || "AC",
           extraBeds,
           extraBedRateOverride:
             canOverride && extraBedRateOverride.trim() !== ""
               ? Number(extraBedRateOverride)
               : null,
-          vehicleCategoryCode,
-          vehicleCount,
-          vehicleRateOverride:
-            canOverride && vehicleRateOverride.trim() !== ""
+          vehicleCategoryCode: vehicleCategoryCode || "ETIOS_DZIRE",
+          vehicleCount: includeTransport ? vehicleCount : 1,
+          vehicleRateOverride: !includeTransport
+            ? 0
+            : canOverride && vehicleRateOverride.trim() !== ""
               ? Number(vehicleRateOverride)
               : null,
-          overrideIncludesRegionalSurcharge,
-          vehicleType,
+          overrideIncludesRegionalSurcharge: !includeTransport
+            ? true
+            : overrideIncludesRegionalSurcharge,
+          vehicleType: includeTransport
+            ? vehicleType || "AC"
+            : "As Applicable at Destination",
           transportInclusions,
           additionalCosts: additionalCosts.filter((c) => c.name.trim() !== ""),
           stayDays: stayDays
@@ -728,6 +1027,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     setExtraBeds(0);
     setRoomRateOverride("");
     setExtraBedRateOverride("");
+    setIncludeTransport(true);
     setVehicleCategoryCode("ERTIGA_BOLERO");
     setVehicleCount(1);
     setVehicleType("AC");
@@ -741,6 +1041,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     setOverrideReason("");
     setSavedQuote(null);
     setPendingShareLogId(null);
+    setHasEnteredPricing(true);
     setFeedback({
       type: "info",
       message: "Loaded Darjeeling example (4 pax, 2N/3D, 2 Deluxe rooms, 1 Ertiga / Bolero).",
@@ -763,19 +1064,20 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     setCheckInDate(tomorrowISOInIST());
     setCheckOutDate(addDaysISO(tomorrowISOInIST(), 2));
     setRoomCount(1);
-    setOccupancyType("DOUBLE");
+    setOccupancyType("");
     setSingleRooms(0);
     setDoubleRooms(1);
     setTripleRooms(0);
-    setAccommodationCategoryCode("DELUXE");
-    setMealPlan("CP");
-    setRoomType("AC");
+    setAccommodationCategoryCode("");
+    setMealPlan("");
+    setRoomType("");
     setExtraBeds(0);
     setRoomRateOverride("");
     setExtraBedRateOverride("");
-    setVehicleCategoryCode("ETIOS_DZIRE");
+    setIncludeTransport(false);
+    setVehicleCategoryCode("");
     setVehicleCount(1);
-    setVehicleType("AC");
+    setVehicleType("");
     setVehicleRateOverride("");
     setOverrideIncludesRegionalSurcharge(false);
     setAdditionalCosts([]);
@@ -786,6 +1088,9 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
     setOverrideReason("");
     setSavedQuote(null);
     setPendingShareLogId(null);
+    setHasEnteredPricing(false);
+    setTabErrors({});
+    setActiveTab(1);
     setFeedback(null);
   }
 
@@ -931,7 +1236,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => goToTab(tab.id)}
                 className={cn(
                   "px-2.5 py-3 text-xs sm:text-[13px] whitespace-nowrap transition-colors border-b-2 text-center",
                   active
@@ -972,10 +1277,21 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                   id="guestName"
                   type="text"
                   value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
+                  onChange={(e) => {
+                    setGuestName(e.target.value);
+                    clearTabError("guestName");
+                  }}
                   placeholder="e.g. Subhajit Roy"
-                  className={inputClassName}
+                  className={cn(
+                    inputClassName,
+                    tabErrors.guestName && "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                  )}
                 />
+                {tabErrors.guestName && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.guestName}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1000,11 +1316,23 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     id="whatsappNumber"
                     type="tel"
                     value={whatsappNumber}
-                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                    onChange={(e) => {
+                      setWhatsappNumber(e.target.value);
+                      clearTabError("whatsappNumber");
+                    }}
                     placeholder="9874361951"
-                    className={inputClassName}
+                    className={cn(
+                      inputClassName,
+                      tabErrors.whatsappNumber &&
+                        "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                    )}
                   />
                 </div>
+                {tabErrors.whatsappNumber && whatsappNumber.trim() === "" && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.whatsappNumber}
+                  </p>
+                )}
                 {whatsappNumber.trim() !== "" && (
                   <p
                     className={cn(
@@ -1129,10 +1457,22 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                   id="guestEmail"
                   type="email"
                   value={guestEmail}
-                  onChange={(e) => setGuestEmail(e.target.value)}
+                  onChange={(e) => {
+                    setGuestEmail(e.target.value);
+                    clearTabError("guestEmail");
+                  }}
                   placeholder="guest@example.com"
-                  className={inputClassName}
+                  className={cn(
+                    inputClassName,
+                    tabErrors.guestEmail &&
+                      "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                  )}
                 />
+                {tabErrors.guestEmail && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.guestEmail}
+                  </p>
+                )}
               </div>
             </div>
           </SectionCard>
@@ -1140,7 +1480,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => setActiveTab(2)}
+              onClick={() => goToTab(2)}
               className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
             >
               Next: Destination &amp; Dates →
@@ -1167,7 +1507,10 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     id="destInput"
                     type="text"
                     value={destinationInput}
-                    onChange={(e) => setDestinationInput(e.target.value)}
+                    onChange={(e) => {
+                      setDestinationInput(e.target.value);
+                      clearTabError("destinations");
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -1175,7 +1518,11 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                       }
                     }}
                     placeholder="e.g., Darjeeling (press Enter to add multiple)"
-                    className={inputClassName}
+                    className={cn(
+                      inputClassName,
+                      tabErrors.destinations &&
+                        "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                    )}
                   />
                   <button
                     type="button"
@@ -1185,6 +1532,11 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     + Add
                   </button>
                 </div>
+                {tabErrors.destinations && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.destinations}
+                  </p>
+                )}
                 {destinations.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {destinations.map((d) => (
@@ -1255,12 +1607,23 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                   Indian State / Union Territory (used for regional surcharge)
                 </FieldLabel>
                 <input
+                  id="stateSearchInput"
                   type="text"
                   value={stateSearch}
                   onChange={(e) => setStateSearch(e.target.value)}
                   placeholder="Search states / UTs (e.g., Rajasthan, Gujarat, Ladakh, West Bengal)…"
-                  className={cn(inputClassName, "mb-2")}
+                  className={cn(
+                    inputClassName,
+                    "mb-2",
+                    tabErrors.states &&
+                      "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                  )}
                 />
+                {tabErrors.states && (
+                  <p className="mb-2 text-[11px] font-medium text-rose-600">
+                    {tabErrors.states}
+                  </p>
+                )}
                 {selectedStates.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {selectedStates.map((st) => (
@@ -1313,11 +1676,24 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     value={pickupPoint}
                     onChange={(e) => {
                       setPickupPoint(e.target.value);
-                      if (samePickupDrop) setDropPoint(e.target.value);
+                      clearTabError("pickupPoint");
+                      if (samePickupDrop) {
+                        setDropPoint(e.target.value);
+                        clearTabError("dropPoint");
+                      }
                     }}
                     placeholder="e.g., Bagdogra Airport (IXB)"
-                    className={inputClassName}
+                    className={cn(
+                      inputClassName,
+                      tabErrors.pickupPoint &&
+                        "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                    )}
                   />
+                  {tabErrors.pickupPoint && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600">
+                      {tabErrors.pickupPoint}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
@@ -1341,10 +1717,22 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     type="text"
                     disabled={samePickupDrop}
                     value={samePickupDrop ? pickupPoint : dropPoint}
-                    onChange={(e) => setDropPoint(e.target.value)}
+                    onChange={(e) => {
+                      setDropPoint(e.target.value);
+                      clearTabError("dropPoint");
+                    }}
                     placeholder="Drop location"
-                    className={inputClassName}
+                    className={cn(
+                      inputClassName,
+                      tabErrors.dropPoint &&
+                        "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                    )}
                   />
+                  {tabErrors.dropPoint && !samePickupDrop && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600">
+                      {tabErrors.dropPoint}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1371,9 +1759,18 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     type="date"
                     min={addDaysISO(checkInDate, 1)}
                     value={checkOutDate}
-                    onChange={(e) => setCheckOutDate(e.target.value)}
-                    className={inputClassName}
+                    onChange={(e) => handleCheckOutChange(e.target.value)}
+                    className={cn(
+                      inputClassName,
+                      tabErrors.checkOutDate &&
+                        "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                    )}
                   />
+                  {tabErrors.checkOutDate && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600">
+                      {tabErrors.checkOutDate}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <FieldLabel htmlFor="nights" required>
@@ -1411,14 +1808,14 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setActiveTab(1)}
+              onClick={() => goToTab(1)}
               className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
               ← Back
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab(3)}
+              onClick={() => goToTab(3)}
               className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
             >
               Next: Day-wise Stay Plan →
@@ -1437,19 +1834,21 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                 nights={nights}
                 defaultDestinations={effectiveDestinations}
                 defaultRoomType={roomType}
+                fieldErrors={tabErrors}
+                onClearFieldError={clearTabError}
               />
 
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setActiveTab(2)}
+                  onClick={() => goToTab(2)}
                   className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   ← Back
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab(4)}
+                  onClick={() => goToTab(4)}
                   className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
                 >
                   Next: Accommodation &amp; Transport →
@@ -1474,9 +1873,17 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                 <select
                   id="accCat"
                   value={accommodationCategoryCode}
-                  onChange={(e) => setAccommodationCategoryCode(e.target.value)}
-                  className={inputClassName}
+                  onChange={(e) => {
+                    setAccommodationCategoryCode(e.target.value);
+                    clearTabError("accommodationCategoryCode");
+                  }}
+                  className={cn(
+                    inputClassName,
+                    tabErrors.accommodationCategoryCode &&
+                      "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                  )}
                 >
+                  <option value="">Select category…</option>
                   {pricingConfig.accommodations.map((a) => (
                     <option key={a.code} value={a.code}>
                       {a.name}
@@ -1484,6 +1891,11 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     </option>
                   ))}
                 </select>
+                {tabErrors.accommodationCategoryCode && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.accommodationCategoryCode}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1521,14 +1933,27 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                 <select
                   id="occupancy"
                   value={occupancyType}
-                  onChange={(e) => setOccupancyType(e.target.value as OccupancyTypeInput)}
-                  className={inputClassName}
+                  onChange={(e) => {
+                    setOccupancyType(e.target.value as OccupancyTypeInput | "");
+                    clearTabError("occupancyType");
+                  }}
+                  className={cn(
+                    inputClassName,
+                    tabErrors.occupancyType &&
+                      "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                  )}
                 >
+                  <option value="">Select occupancy…</option>
                   <option value="SINGLE">Single Sharing</option>
                   <option value="DOUBLE">Double Sharing</option>
                   <option value="TRIPLE">Triple Sharing</option>
                   <option value="MIXED">Mixed Occupancy</option>
                 </select>
+                {tabErrors.occupancyType && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.occupancyType}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1538,15 +1963,28 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                 <select
                   id="mealPlan"
                   value={mealPlan}
-                  onChange={(e) => setMealPlan(e.target.value as MealPlanInput)}
-                  className={inputClassName}
+                  onChange={(e) => {
+                    setMealPlan(e.target.value as MealPlanInput | "");
+                    clearTabError("mealPlan");
+                  }}
+                  className={cn(
+                    inputClassName,
+                    tabErrors.mealPlan &&
+                      "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                  )}
                 >
+                  <option value="">Select meal plan…</option>
                   {Object.entries(MEAL_PLAN_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v.label}
                     </option>
                   ))}
                 </select>
+                {tabErrors.mealPlan && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.mealPlan}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1556,13 +1994,26 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                 <select
                   id="roomType"
                   value={roomType}
-                  onChange={(e) => setRoomType(e.target.value)}
-                  className={inputClassName}
+                  onChange={(e) => {
+                    setRoomType(e.target.value);
+                    clearTabError("roomType");
+                  }}
+                  className={cn(
+                    inputClassName,
+                    tabErrors.roomType &&
+                      "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                  )}
                 >
+                  <option value="">Select room type…</option>
                   <option value="AC">AC</option>
                   <option value="Non-AC">Non-AC</option>
                   <option value="As Available at Destination">As Available at Destination</option>
                 </select>
+                {tabErrors.roomType && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    {tabErrors.roomType}
+                  </p>
+                )}
               </div>
 
               {occupancyType === "MIXED" && (
@@ -1639,7 +2090,34 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
             </div>
           </SectionCard>
 
-          {/* Transportation */}
+          {/* Toggle between Accommodation and Transportation for accommodation-only quotes */}
+          <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(8,33,84,0.04)] cursor-pointer hover:border-[#0B6E99]/40 transition-colors">
+            <input
+              type="checkbox"
+              checked={includeTransport}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIncludeTransport(checked);
+                if (!checked) {
+                  clearTabError("vehicleCategoryCode");
+                  clearTabError("vehicleType");
+                  clearTabError("vehicleCount");
+                }
+              }}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#082154]"
+            />
+            <div>
+              <p className="text-sm font-semibold text-[#082154]">
+                Include Transportation (Cab / Vehicle)
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Tick this option to configure vehicle &amp; transport charges. Leave unticked for accommodation-only quotes.
+              </p>
+            </div>
+          </label>
+
+          {/* Transportation (shown only when Include Transportation is ticked) */}
+          {includeTransport && (
           <SectionCard
             title="Transportation Configuration"
             subtitle="Auto vehicle recommendation & regional surcharge rules"
@@ -1664,9 +2142,17 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                   <select
                     id="vehCat"
                     value={vehicleCategoryCode}
-                    onChange={(e) => setVehicleCategoryCode(e.target.value)}
-                    className={inputClassName}
+                    onChange={(e) => {
+                      setVehicleCategoryCode(e.target.value);
+                      clearTabError("vehicleCategoryCode");
+                    }}
+                    className={cn(
+                      inputClassName,
+                      tabErrors.vehicleCategoryCode &&
+                        "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                    )}
                   >
+                    <option value="">Select vehicle…</option>
                     {pricingConfig.vehicles.map((v) => (
                       <option key={v.code} value={v.code}>
                         {v.name} ({v.capacity} pax)
@@ -1674,6 +2160,11 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                       </option>
                     ))}
                   </select>
+                  {tabErrors.vehicleCategoryCode && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600">
+                      {tabErrors.vehicleCategoryCode}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1698,15 +2189,28 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                   <select
                     id="vehType"
                     value={vehicleType}
-                    onChange={(e) => setVehicleType(e.target.value)}
-                    className={inputClassName}
+                    onChange={(e) => {
+                      setVehicleType(e.target.value);
+                      clearTabError("vehicleType");
+                    }}
+                    className={cn(
+                      inputClassName,
+                      tabErrors.vehicleType &&
+                        "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                    )}
                   >
+                    <option value="">Select vehicle type…</option>
                     <option value="AC">AC</option>
                     <option value="Non-AC">Non-AC</option>
                     <option value="As Applicable at Destination">
                       As Applicable at Destination
                     </option>
                   </select>
+                  {tabErrors.vehicleType && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600">
+                      {tabErrors.vehicleType}
+                    </p>
+                  )}
                 </div>
 
                 {canOverride && (
@@ -1773,18 +2277,19 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
               </div>
             </div>
           </SectionCard>
+          )}
 
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setActiveTab(3)}
+              onClick={() => goToTab(3)}
               className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
               ← Back
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab(5)}
+              onClick={() => goToTab(5)}
               className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
             >
               Next: Review &amp; Quote →
@@ -1977,7 +2482,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
           <div className="flex justify-start">
             <button
               type="button"
-              onClick={() => setActiveTab(4)}
+              onClick={() => goToTab(4)}
               className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
               ← Back to Accommodation &amp; Transport
@@ -2037,6 +2542,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
             </div>
 
             <div className="flex-1 min-h-0 xl:overflow-y-auto p-4 space-y-3">
+              {/* Always show all left-side labels; show right-side price values once user selects Category & Vehicle in Step 4 */}
               {/* Internal costing breakdown ONLY for SUPER_ADMIN & MANAGER */}
               {canSeeInternal && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/90 px-4 py-3 text-sm">
@@ -2044,25 +2550,35 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     Internal Costing (Confidential)
                   </p>
                   <div className="divide-y divide-slate-200/60">
-                    <Row label="Accommodation" value={formatINR(calculation.accommodationCost)} />
-                    {calculation.extraBedCost > 0 && (
+                    <Row
+                      label="Accommodation"
+                      value={pricingReady ? formatINR(calculation.accommodationCost) : "—"}
+                    />
+                    {calculation.extraBedCost > 0 && pricingReady && (
                       <Row label="Extra Beds" value={formatINR(calculation.extraBedCost)} />
                     )}
-                    {calculation.mealPlanCost > 0 && (
+                    {calculation.mealPlanCost > 0 && pricingReady && (
                       <Row label="Meal Plan Add-on" value={formatINR(calculation.mealPlanCost)} />
                     )}
                     <Row
                       label={`Base Vehicle Rate (${vehicleCount}×${calculation.days}d)`}
-                      value={formatINR(calculation.baseVehicleDailyRate * vehicleCount * calculation.days)}
+                      value={
+                        pricingReady
+                          ? formatINR(calculation.baseVehicleDailyRate * vehicleCount * calculation.days)
+                          : "—"
+                      }
                     />
-                    {calculation.isRegionalSurchargeApplied && (
+                    {calculation.isRegionalSurchargeApplied && pricingReady && (
                       <Row
                         label={`Regional Surcharge (${calculation.regionalSurchargePercent}%)`}
                         value={formatINR(calculation.regionalSurchargeAmount)}
                       />
                     )}
-                    <Row label="Adjusted Transport" value={formatINR(calculation.transportCost)} />
-                    {calculation.additionalCostTotal > 0 && (
+                    <Row
+                      label="Adjusted Transport"
+                      value={pricingReady ? formatINR(calculation.transportCost) : "—"}
+                    />
+                    {calculation.additionalCostTotal > 0 && pricingReady && (
                       <Row
                         label="Additional Costs"
                         value={formatINR(calculation.additionalCostTotal)}
@@ -2072,16 +2588,16 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                   <div className="border-t border-slate-300 pt-1.5 mt-1.5">
                     <Row
                       label="Total Internal Cost"
-                      value={formatINR(calculation.internalCost)}
+                      value={pricingReady ? formatINR(calculation.internalCost) : "—"}
                       bold
                     />
                     <Row
                       label={`Markup (${calculation.appliedMarkupPercent}%)`}
-                      value={formatINR(calculation.markupAmount)}
+                      value={pricingReady ? formatINR(calculation.markupAmount) : "—"}
                     />
                     <Row
                       label="Gross Quotation"
-                      value={formatINR(calculation.grossQuotation)}
+                      value={pricingReady ? formatINR(calculation.grossQuotation) : "—"}
                       bold
                     />
                   </div>
@@ -2091,7 +2607,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
               {/* Client-facing totals aligned on identical px-4 rail */}
               <div className="space-y-2 text-[15px]">
                 <div className="px-4 space-y-0.5">
-                  {calculation.discountAmount > 0 && (
+                  {calculation.discountAmount > 0 && pricingReady && (
                     <Row
                       label="Discount Applied"
                       value={`-${formatINR(calculation.discountAmount)}`}
@@ -2101,12 +2617,12 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                   )}
                   <Row
                     label="Package Cost (Before GST)"
-                    value={formatINR(calculation.netQuotation)}
+                    value={pricingReady ? formatINR(calculation.netQuotation) : "—"}
                     bold
                   />
                   <Row
                     label={`GST (${calculation.gstPercent}%)`}
-                    value={formatINR(calculation.gstAmount)}
+                    value={pricingReady ? formatINR(calculation.gstAmount) : "—"}
                     bold
                   />
                 </div>
@@ -2115,7 +2631,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                     Final Payable
                   </span>
                   <span className="text-xl sm:text-2xl font-bold text-[#f5a623] tabular-nums">
-                    {formatINR(calculation.finalPayable)}
+                    {pricingReady ? formatINR(calculation.finalPayable) : "—"}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -2124,7 +2640,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                       Per Person (Excl. GST)
                     </p>
                     <p className="mt-0.5 text-[15px] font-bold text-[#082154] tabular-nums">
-                      {formatINR(calculation.perPersonCost)}
+                      {pricingReady ? formatINR(calculation.perPersonCost) : "—"}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center">
@@ -2132,7 +2648,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                       Per Person (Incl. GST)
                     </p>
                     <p className="mt-0.5 text-[15px] font-bold text-[#0b6e99] tabular-nums">
-                      {formatINR(calculation.perPersonWithGst)}
+                      {pricingReady ? formatINR(calculation.perPersonWithGst) : "—"}
                     </p>
                   </div>
                 </div>
@@ -2146,7 +2662,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                       Gross Profit
                     </p>
                     <p className="text-[15px] font-bold text-emerald-900 tabular-nums">
-                      {formatINR(calculation.grossProfit)}
+                      {pricingReady ? formatINR(calculation.grossProfit) : "—"}
                     </p>
                   </div>
                   <div className="text-right">
@@ -2154,7 +2670,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
                       Profit Margin
                     </p>
                     <p className="text-[15px] font-bold text-emerald-900 tabular-nums">
-                      {calculation.grossProfitMargin.toFixed(2)}%
+                      {pricingReady ? `${calculation.grossProfitMargin.toFixed(2)}%` : "—"}
                     </p>
                   </div>
                 </div>

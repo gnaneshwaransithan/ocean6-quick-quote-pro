@@ -6,15 +6,15 @@ import {
   Building2,
   CalendarDays,
   Plus,
-  Sparkles,
   Trash2,
 } from "lucide-react";
-import { addDaysISO, formatDateIN } from "@/lib/utils/format";
+import { addDaysISO, cn, diffDaysISO, formatDateIN } from "@/lib/utils/format";
 import { FieldLabel, inputClassName, SectionCard } from "@/components/ui/FormPrimitives";
 
 export interface StayDayDraft {
   id: string;
-  stayDate: string; // YYYY-MM-DD
+  stayDate: string; // Check-in date (YYYY-MM-DD) — persisted to DB
+  checkOutDate?: string; // Check-out date (YYYY-MM-DD) for stay range display
   destination: string;
   propertyName: string;
   roomType: string;
@@ -41,14 +41,38 @@ interface MasterRoomType {
 
 type ModalKind = "destination" | "property" | "roomType" | null;
 
+const MONTHS_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+function formatReadableDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((iso || "").trim());
+  if (!m) return formatDateIN(iso);
+  return `${m[3]} ${MONTHS_SHORT[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
+}
+
+export function getAllowedTripDates(checkInDate: string, checkOutDate: string): string[] {
+  if (!checkInDate || !checkOutDate) return [];
+  const diff = diffDaysISO(checkInDate, checkOutDate);
+  if (diff < 0) return [];
+  const totalDays = Math.min(diff + 1, 61);
+  const dates: string[] = [];
+  for (let i = 0; i < totalDays; i++) {
+    dates.push(addDaysISO(checkInDate, i));
+  }
+  return dates;
+}
+
 export function DayWiseStayPlan({
   stayDays,
   onChange,
   checkInDate,
   checkOutDate,
   nights,
-  defaultDestinations,
   defaultRoomType,
+  fieldErrors = {},
+  onClearFieldError,
 }: {
   stayDays: StayDayDraft[];
   onChange: (next: StayDayDraft[]) => void;
@@ -57,6 +81,8 @@ export function DayWiseStayPlan({
   nights: number;
   defaultDestinations: string[];
   defaultRoomType: string;
+  fieldErrors?: Record<string, string>;
+  onClearFieldError?: (fieldKey: string) => void;
 }) {
   const [masterDestinations, setMasterDestinations] = useState<MasterDestination[]>([]);
   const [masterProperties, setMasterProperties] = useState<MasterProperty[]>([]);
@@ -91,13 +117,16 @@ export function DayWiseStayPlan({
     };
   }, []);
 
-  const allDestinationNames = useMemo(() => {
-    const set = new Set<string>();
-    defaultDestinations.forEach((d) => d.trim() && set.add(d.trim()));
-    masterDestinations.forEach((d) => d.name.trim() && set.add(d.name.trim()));
-    stayDays.forEach((d) => d.destination.trim() && set.add(d.destination.trim()));
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [defaultDestinations, masterDestinations, stayDays]);
+  const maxNights = Math.max(1, nights || 1);
+  const latestCheckOut = useMemo(() => {
+    if (stayDays.length === 0) return "";
+    return stayDays.reduce((max, d) => {
+      const out = d.checkOutDate || d.stayDate;
+      return out > max ? out : max;
+    }, "");
+  }, [stayDays]);
+  const tripEndCovered = Boolean(checkOutDate) && latestCheckOut >= checkOutDate;
+  const canAddMore = stayDays.length < maxNights && !tripEndCovered;
 
   const allRoomTypeNames = useMemo(() => {
     const set = new Set<string>([
@@ -113,39 +142,35 @@ export function DayWiseStayPlan({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [masterRoomTypes, stayDays]);
 
-  function getPropertiesForDestination(dest: string): string[] {
-    const normalized = dest.trim().toLowerCase();
-    const matching: string[] = [];
-    const others: string[] = [];
-    for (const p of masterProperties) {
-      if (!normalized || p.destinationName.toLowerCase() === normalized) {
-        if (!matching.includes(p.name)) matching.push(p.name);
-      } else if (!others.includes(p.name)) {
-        others.push(p.name);
-      }
-    }
-    return [...matching, ...others];
-  }
-
   function sortChronologically(list: StayDayDraft[]): StayDayDraft[] {
     return [...list].sort((a, b) => a.stayDate.localeCompare(b.stayDate));
   }
 
   function handleAddDay() {
+    if (!canAddMore) return;
     const sorted = sortChronologically(stayDays);
-    const lastDate = sorted.length > 0 ? sorted[sorted.length - 1].stayDate : null;
-    const suggestedDate = lastDate ? addDaysISO(lastDate, 1) : checkInDate;
+    const last = sorted[sorted.length - 1];
+
+    // Default Check-in: main check-in for first card, else previous card's check-out (capped to trip end)
+    let nextIn = checkInDate;
+    if (last) {
+      const candidate = last.checkOutDate || addDaysISO(last.stayDate, 1);
+      nextIn = candidate <= checkOutDate ? candidate : checkOutDate;
+    }
+
+    // Default Check-out: next day (capped to main check-out date)
+    const candidateOut = addDaysISO(nextIn, 1);
+    const nextOut = candidateOut <= checkOutDate ? candidateOut : checkOutDate;
+
     const suggestedRoom =
-      sorted[sorted.length - 1]?.roomType ||
-      allRoomTypeNames[0] ||
-      defaultRoomType ||
-      "Deluxe Room";
+      last?.roomType || allRoomTypeNames[0] || defaultRoomType || "Deluxe Room";
 
     const next = sortChronologically([
       ...stayDays,
       {
         id: crypto.randomUUID(),
-        stayDate: suggestedDate,
+        stayDate: nextIn,
+        checkOutDate: nextOut,
         destination: "",
         propertyName: "",
         roomType: suggestedRoom,
@@ -153,28 +178,27 @@ export function DayWiseStayPlan({
       },
     ]);
     onChange(next);
-  }
-
-  function handleAutoFillNights() {
-    const count = Math.max(1, nights || 1);
-    const room = allRoomTypeNames[0] || defaultRoomType || "Deluxe Room";
-    const generated: StayDayDraft[] = [];
-    for (let i = 0; i < count; i++) {
-      generated.push({
-        id: crypto.randomUUID(),
-        stayDate: addDaysISO(checkInDate, i),
-        destination: "",
-        propertyName: "",
-        roomType: room,
-        notes: "",
-      });
-    }
-    onChange(generated);
+    onClearFieldError?.("stayDaysIncomplete");
   }
 
   function handleUpdateDay(id: string, patch: Partial<StayDayDraft>) {
-    const updated = stayDays.map((d) => (d.id === id ? { ...d, ...patch } : d));
+    const updated = stayDays.map((d) => {
+      if (d.id !== id) return d;
+      const merged = { ...d, ...patch };
+      // Keep card Check-out >= Check-in and within trip range
+      if (patch.stayDate !== undefined && merged.checkOutDate && merged.checkOutDate < merged.stayDate) {
+        merged.checkOutDate = merged.stayDate;
+      }
+      return merged;
+    });
     onChange(patch.stayDate !== undefined ? sortChronologically(updated) : updated);
+    if (onClearFieldError) {
+      if (patch.stayDate !== undefined) onClearFieldError(`stayDay_${id}_stayDate`);
+      if (patch.checkOutDate !== undefined) onClearFieldError(`stayDay_${id}_checkOutDate`);
+      if (patch.destination !== undefined) onClearFieldError(`stayDay_${id}_destination`);
+      if (patch.propertyName !== undefined) onClearFieldError(`stayDay_${id}_propertyName`);
+      if (patch.roomType !== undefined) onClearFieldError(`stayDay_${id}_roomType`);
+    }
   }
 
   function handleDeleteDay(id: string) {
@@ -186,7 +210,7 @@ export function DayWiseStayPlan({
     setAddKind(kind);
     setTargetDayId(dayId);
     setNewName("");
-    setNewDestScope(currentDest || defaultDestinations[0] || "");
+    setNewDestScope(currentDest);
   }
 
   async function handleSaveMasterItem(e: React.FormEvent) {
@@ -262,33 +286,32 @@ export function DayWiseStayPlan({
     }
   }
 
-  // Chronological & date-range validation warnings
+  void masterDestinations;
+  void masterProperties;
+
   const validationWarnings = useMemo(() => {
     const warnings: string[] = [];
-    const seenDates = new Set<string>();
+    if (stayDays.length === 0) return warnings;
+
     for (const d of stayDays) {
-      if (!d.stayDate) {
-        warnings.push("One or more days are missing a stay date.");
-        continue;
-      }
-      if (seenDates.has(d.stayDate)) {
-        warnings.push(`Duplicate stay date detected: ${formatDateIN(d.stayDate)}.`);
-      }
-      seenDates.add(d.stayDate);
-      if (checkInDate && d.stayDate < checkInDate) {
+      const out = d.checkOutDate || d.stayDate;
+      if (!d.stayDate || !out) {
+        warnings.push("Please select both Check-in and Check-out dates for every stay entry.");
+      } else if (d.stayDate < checkInDate || out > checkOutDate) {
         warnings.push(
-          `${formatDateIN(d.stayDate)} is before check-in (${formatDateIN(checkInDate)}).`
+          `Dates ${formatDateIN(d.stayDate)} – ${formatDateIN(out)} must be within trip dates (${formatDateIN(checkInDate)} – ${formatDateIN(checkOutDate)}).`
         );
-      }
-      if (checkOutDate && d.stayDate > checkOutDate) {
+      } else if (out < d.stayDate) {
         warnings.push(
-          `${formatDateIN(d.stayDate)} is after check-out (${formatDateIN(checkOutDate)}).`
+          `Check-out date (${formatDateIN(out)}) cannot be before Check-in date (${formatDateIN(d.stayDate)}).`
         );
       }
       if (!d.destination.trim() || !d.propertyName.trim() || !d.roomType.trim()) {
-        warnings.push(
-          `Day on ${formatDateIN(d.stayDate)} is missing destination, hotel/property, or room type.`
-        );
+        const heading =
+          d.stayDate && out && out !== d.stayDate
+            ? `${formatReadableDate(d.stayDate)} – ${formatReadableDate(out)}`
+            : formatReadableDate(d.stayDate);
+        warnings.push(`${heading} is missing destination, hotel/property, or room type.`);
       }
     }
     return Array.from(new Set(warnings));
@@ -297,30 +320,44 @@ export function DayWiseStayPlan({
   return (
     <SectionCard
       title="Day-wise Stay Plan"
-      subtitle="Included in saved quote & PDF voucher"
+      subtitle="Click Add Day to enter each stay with Check-in & Check-out dates"
       icon={<CalendarDays className="h-4 w-4" />}
       headerAction={
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleAutoFillNights}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#082154] hover:bg-slate-50"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[#F5A623]" />
-            Auto-Fill ({Math.max(1, nights)}N)
-          </button>
-          <button
-            type="button"
-            onClick={handleAddDay}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#082154] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B6E99]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Day
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleAddDay}
+          disabled={!canAddMore}
+          title={
+            canAddMore
+              ? "Add a stay entry"
+              : tripEndCovered
+                ? `Trip end date (${formatDateIN(checkOutDate)}) is already covered`
+                : `Maximum ${maxNights} night(s) reached for selected trip dates`
+          }
+          className="inline-flex items-center gap-1 rounded-lg bg-[#082154] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B6E99] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          {canAddMore ? "Add Day" : tripEndCovered ? "Trip Covered" : `Max (${maxNights})`}
+        </button>
       }
     >
       <div className="space-y-4">
+        {/* Read-only Trip Dates bar synced from Tab 2 */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0B6E99]/20 bg-[#EBF4FA]/70 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold uppercase tracking-wide text-[#0B6E99]">
+              Trip Dates:
+            </span>
+            <span className="font-bold text-[#082154] tabular-nums">
+              {formatDateIN(checkInDate)} – {formatDateIN(checkOutDate)}
+            </span>
+          </div>
+          <span className="text-xs font-semibold text-slate-600">
+            {nights} Night{nights === 1 ? "" : "s"} / {nights + 1} Day
+            {nights + 1 === 1 ? "" : "s"} &bull; {stayDays.length}/{maxNights} added
+          </span>
+        </div>
+
         {masterFeedback && (
           <div
             className={`rounded-xl border px-3.5 py-2 text-xs font-medium ${
@@ -337,7 +374,7 @@ export function DayWiseStayPlan({
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 space-y-1">
             <p className="font-bold flex items-center gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#F5A623]" />
-              Stay Plan Notices
+              Complete Stay Plan Details
             </p>
             <ul className="list-disc pl-5 space-y-0.5">
               {validationWarnings.map((w, i) => (
@@ -351,74 +388,120 @@ export function DayWiseStayPlan({
           <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-5 py-8 text-center">
             <Building2 className="mx-auto h-7 w-7 text-[#0B6E99]/60 mb-2" />
             <p className="text-sm font-semibold text-[#082154]">
-              No day-wise stay entries added yet
+              No stay entries added yet
             </p>
             <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
-              Add each travel day with its own destination, hotel/property, and room type.
-              Entries are kept in chronological order and printed cleanly in the PDF voucher.
+              Click <strong>Add Day</strong> above to add a stay with its own Check-in Date,
+              Check-out Date, destination, hotel/property, and room type.
             </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={handleAutoFillNights}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#082154] hover:bg-slate-50"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[#F5A623]" />
-                Auto-Fill {Math.max(1, nights)} Night(s)
-              </button>
+            <div className="mt-4 flex justify-center">
               <button
                 type="button"
                 onClick={handleAddDay}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#082154] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B6E99]"
+                disabled={!canAddMore}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#082154] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B6E99] disabled:opacity-60"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Add First Day
+                Add Day
               </button>
             </div>
           </div>
         ) : (
           <div className="space-y-3">
-            {stayDays.map((day, idx) => {
+            {stayDays.map((day) => {
+              const effectiveOut = day.checkOutDate || day.stayDate;
+              const dateRangeHeading =
+                day.stayDate && effectiveOut && effectiveOut !== day.stayDate
+                  ? `${formatReadableDate(day.stayDate)} – ${formatReadableDate(effectiveOut)}`
+                  : formatReadableDate(day.stayDate);
+
+              const inErr = fieldErrors[`stayDay_${day.id}_stayDate`];
+              const outErr = fieldErrors[`stayDay_${day.id}_checkOutDate`];
+              const destErr = fieldErrors[`stayDay_${day.id}_destination`];
+              const propErr = fieldErrors[`stayDay_${day.id}_propertyName`];
+              const roomErr = fieldErrors[`stayDay_${day.id}_roomType`];
+
               return (
                 <div
                   key={day.id}
-                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 space-y-3"
+                  className={cn(
+                    "rounded-xl border bg-[#F8FAFC] p-4 space-y-3",
+                    inErr || outErr || destErr || propErr || roomErr
+                      ? "border-rose-300 ring-1 ring-rose-200"
+                      : "border-slate-200"
+                  )}
                 >
+                  {/* Automatic date-range heading badge synced from this card's Check-in & Check-out */}
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center rounded-full bg-[#082154] px-2.5 py-0.5 text-[11px] font-bold text-white">
-                        Day {idx + 1}
-                      </span>
-                      <span className="text-xs font-semibold text-[#0B6E99]">
-                        {formatDateIN(day.stayDate)}
-                      </span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#082154] px-3 py-1 text-xs font-bold text-white tabular-nums">
+                      <CalendarDays className="h-3 w-3 text-[#F5A623]" />
+                      {dateRangeHeading}
+                    </span>
                     <button
                       type="button"
                       onClick={() => handleDeleteDay(day.id)}
                       className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"
-                      aria-label={`Delete Day ${idx + 1}`}
+                      aria-label={`Remove entry for ${dateRangeHeading}`}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
 
+                  {/* Check-in & Check-out date inputs inside each card (bounded to main trip dates) */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <FieldLabel required>Stay Date</FieldLabel>
+                      <FieldLabel htmlFor={`stayDay_${day.id}_stayDate`} required>
+                        Check-in Date
+                      </FieldLabel>
                       <input
+                        id={`stayDay_${day.id}_stayDate`}
                         type="date"
+                        min={checkInDate}
+                        max={checkOutDate}
                         value={day.stayDate}
                         onChange={(e) =>
                           handleUpdateDay(day.id, { stayDate: e.target.value })
                         }
-                        className={inputClassName}
+                        className={cn(
+                          inputClassName,
+                          inErr && "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                        )}
                       />
+                      {inErr && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">{inErr}</p>
+                      )}
                     </div>
 
                     <div>
+                      <FieldLabel htmlFor={`stayDay_${day.id}_checkOutDate`} required>
+                        Check-out Date
+                      </FieldLabel>
+                      <input
+                        id={`stayDay_${day.id}_checkOutDate`}
+                        type="date"
+                        min={day.stayDate || checkInDate}
+                        max={checkOutDate}
+                        value={effectiveOut}
+                        onChange={(e) =>
+                          handleUpdateDay(day.id, { checkOutDate: e.target.value })
+                        }
+                        className={cn(
+                          inputClassName,
+                          outErr && "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                        )}
+                      />
+                      {outErr && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">{outErr}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
                       <div className="flex items-center justify-between mb-1">
-                        <FieldLabel required>Destination</FieldLabel>
+                        <FieldLabel htmlFor={`stayDay_${day.id}_destination`} required>
+                          Destination
+                        </FieldLabel>
                         <button
                           type="button"
                           onClick={() => openAddModal("destination", day.id)}
@@ -428,19 +511,28 @@ export function DayWiseStayPlan({
                         </button>
                       </div>
                       <input
+                        id={`stayDay_${day.id}_destination`}
                         type="text"
                         value={day.destination}
                         onChange={(e) =>
                           handleUpdateDay(day.id, { destination: e.target.value })
                         }
-                        placeholder="e.g., Varkala"
-                        className={inputClassName}
+                        placeholder="e.g., Munnar"
+                        className={cn(
+                          inputClassName,
+                          destErr && "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                        )}
                       />
+                      {destErr && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">{destErr}</p>
+                      )}
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <FieldLabel required>Hotel / Property</FieldLabel>
+                        <FieldLabel htmlFor={`stayDay_${day.id}_propertyName`} required>
+                          Hotel / Property
+                        </FieldLabel>
                         <button
                           type="button"
                           onClick={() =>
@@ -452,19 +544,28 @@ export function DayWiseStayPlan({
                         </button>
                       </div>
                       <input
+                        id={`stayDay_${day.id}_propertyName`}
                         type="text"
                         value={day.propertyName}
                         onChange={(e) =>
                           handleUpdateDay(day.id, { propertyName: e.target.value })
                         }
                         placeholder="Type hotel / property name"
-                        className={inputClassName}
+                        className={cn(
+                          inputClassName,
+                          propErr && "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                        )}
                       />
+                      {propErr && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">{propErr}</p>
+                      )}
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <FieldLabel required>Room Type</FieldLabel>
+                        <FieldLabel htmlFor={`stayDay_${day.id}_roomType`} required>
+                          Room Type
+                        </FieldLabel>
                         <button
                           type="button"
                           onClick={() => openAddModal("roomType", day.id)}
@@ -474,11 +575,15 @@ export function DayWiseStayPlan({
                         </button>
                       </div>
                       <select
+                        id={`stayDay_${day.id}_roomType`}
                         value={day.roomType}
                         onChange={(e) =>
                           handleUpdateDay(day.id, { roomType: e.target.value })
                         }
-                        className={inputClassName}
+                        className={cn(
+                          inputClassName,
+                          roomErr && "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                        )}
                       >
                         <option value="">Select room type…</option>
                         {allRoomTypeNames.map((r) => (
@@ -487,10 +592,13 @@ export function DayWiseStayPlan({
                           </option>
                         ))}
                       </select>
+                      {roomErr && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">{roomErr}</p>
+                      )}
                     </div>
 
-                    <div className="sm:col-span-2">
-                      <FieldLabel>Day Note (Optional)</FieldLabel>
+                    <div className="sm:col-span-3">
+                      <FieldLabel>Plan / Note (Optional)</FieldLabel>
                       <input
                         type="text"
                         value={day.notes ?? ""}

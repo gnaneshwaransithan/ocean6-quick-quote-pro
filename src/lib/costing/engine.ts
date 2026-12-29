@@ -98,6 +98,7 @@ export interface QuoteCalculationInput {
   referenceTodayISO?: string;
   // Relaxed date rule when editing existing quotations (never alters New Quote default)
   allowPastCheckInDate?: boolean;
+  includeTransport?: boolean;
 }
 
 export interface PricingRuleContext {
@@ -463,16 +464,17 @@ export function calculateQuotation(
     .times(Math.max(0, extraBeds))
     .times(effectiveNights);
 
-  // Vehicle validation & calculation
+  // Vehicle validation & calculation (optional for accommodation-only quotes)
+  const includeTransport = input.includeTransport !== false;
   const vehRule =
     ctx.vehicles.find((v) => v.code === input.vehicleCategoryCode) ?? DEFAULT_VEHICLES[1];
-  const vehicleCount = Math.floor(Number(input.vehicleCount) || 0);
-  if (vehicleCount < 1) {
+  const vehicleCount = includeTransport ? Math.floor(Number(input.vehicleCount) || 0) : 0;
+  if (includeTransport && vehicleCount < 1) {
     errors.push({ field: "vehicleCount", message: "At least 1 vehicle is required." });
   }
 
   const totalVehicleCapacity = vehRule.capacity * Math.max(0, vehicleCount);
-  if (vehicleCount >= 1 && totalPax >= 1 && totalVehicleCapacity < totalPax) {
+  if (includeTransport && vehicleCount >= 1 && totalPax >= 1 && totalVehicleCapacity < totalPax) {
     errors.push({
       field: "vehicleCount",
       message: `Insufficient vehicle capacity: ${vehicleCount} × ${vehRule.name} holds ${totalVehicleCapacity} guest(s), need ${totalPax}.`,
@@ -482,25 +484,31 @@ export function calculateQuotation(
   const recommendation = recommendVehicleForPax(totalPax, ctx.vehicles);
 
   // Regional surcharge based strictly on selected state(s)
-  const matchingSurchargeRules = ctx.regionalSurcharges.filter(
-    (r) =>
-      r.isActive &&
-      cleanStates.some((s) => s.toLowerCase() === r.stateName.trim().toLowerCase())
-  );
+  const matchingSurchargeRules = includeTransport
+    ? ctx.regionalSurcharges.filter(
+        (r) =>
+          r.isActive &&
+          cleanStates.some((s) => s.toLowerCase() === r.stateName.trim().toLowerCase())
+      )
+    : [];
   const highestSurchargeRule = matchingSurchargeRules.reduce<RegionalSurchargeRuleInput | null>(
     (best, r) => (!best || r.surchargePercent > best.surchargePercent ? r : best),
     null
   );
 
   const isVehicleRateOverridden =
-    input.vehicleRateOverride !== undefined && input.vehicleRateOverride !== null;
+    includeTransport &&
+    input.vehicleRateOverride !== undefined &&
+    input.vehicleRateOverride !== null;
   if (isVehicleRateOverridden && input.vehicleRateOverride! < 0) {
     errors.push({ field: "vehicleRateOverride", message: "Vehicle rate cannot be negative." });
   }
 
-  const baseVehicleDailyRateDec = isVehicleRateOverridden
-    ? new Decimal(Math.max(0, input.vehicleRateOverride!))
-    : new Decimal(vehRule.dailyRate);
+  const baseVehicleDailyRateDec = !includeTransport
+    ? new Decimal(0)
+    : isVehicleRateOverridden
+      ? new Decimal(Math.max(0, input.vehicleRateOverride!))
+      : new Decimal(vehRule.dailyRate);
 
   const shouldApplyRegionalSurcharge =
     highestSurchargeRule !== null &&
