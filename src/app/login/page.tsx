@@ -2,7 +2,7 @@
 
 import React, { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, Mail, ShieldCheck } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 
 function LoginForm() {
   const router = useRouter();
@@ -11,6 +11,7 @@ function LoginForm() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -39,99 +40,135 @@ function LoginForm() {
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
-      <div className="h-1.5 bg-gradient-to-r from-[#082154] via-[#0b6e99] to-[#f5a623]" />
-      <div className="px-7 pt-8 pb-7">
-        <div className="flex flex-col items-center text-center mb-6">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/ocean6-logo.png"
-            alt="Ocean6 Holidays"
-            className="h-11 w-auto object-contain mb-3"
+    <div className="w-full max-w-[496px] rounded-2xl border border-slate-200/80 bg-white px-7 py-9 sm:px-10 sm:py-11 shadow-[0_10px_36px_rgba(8,33,84,0.07)]">
+      {/* Top row: Centered Ocean6 Logo + Staff Portal pill */}
+      <div className="mb-8 flex flex-col items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/ocean6-logo.png"
+          alt="Ocean6 Holidays"
+          width={400}
+          height={77}
+          className="h-auto w-full max-w-[400px] object-contain"
+        />
+        <span className="rounded-full bg-[#EBF4FA] px-3.5 py-1 text-xs font-medium text-[#0B6E99]">
+          Staff Portal
+        </span>
+      </div>
+
+      {/* Heading & Subtitle */}
+      <div className="mb-7 text-center">
+        <h1 className="text-[24px] sm:text-[26px] font-bold tracking-tight text-[#082154] leading-snug">
+          Sign in to Quick Quote Pro
+        </h1>
+        <p className="mt-2 text-[14.5px] leading-relaxed text-slate-500">
+          Authorised Ocean6 Holidays sales &amp; management team only.
+        </p>
+      </div>
+
+      {/* Error Message */}
+      {error && (
+        <div
+          role="alert"
+          className="mb-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-medium text-rose-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Form */}
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div>
+          <label
+            htmlFor="email"
+            className="mb-2 block text-[13.5px] font-semibold text-[#082154]"
+          >
+            Work Email
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            required
+            autoComplete="email"
+            autoFocus
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@ocean6holidays.com"
+            className="block w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-[15px] text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#0B6E99] focus:outline-none focus:ring-2 focus:ring-[#0E9AA7]/20"
           />
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f6f7] px-3 py-1 text-xs font-semibold text-[#0b6e99]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Quick Quote Pro — Internal Staff Portal
-          </span>
-          <p className="mt-2 text-xs text-slate-500">
-            Authorised Ocean6 Holidays personnel only
-          </p>
         </div>
 
-        {error && (
-          <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="email"
-              className="mb-1 block text-xs font-semibold text-slate-700"
+        <div>
+          <label
+            htmlFor="password"
+            className="mb-2 block text-[13.5px] font-semibold text-[#082154]"
+          >
+            Password
+          </label>
+          <div className="relative">
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              className="block w-full rounded-xl border border-slate-300 bg-white pl-4 pr-12 py-3 text-[15px] text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#0B6E99] focus:outline-none focus:ring-2 focus:ring-[#0E9AA7]/20"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#082154] focus:outline-none focus:ring-2 focus:ring-[#0E9AA7]/30"
             >
-              Work Email
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                id="email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@ocean6holidays.com"
-                className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-[#0b6e99] focus:outline-none focus:ring-2 focus:ring-[#0e9aa7]/20"
-              />
-            </div>
+              {showPassword ? (
+                <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
+              ) : (
+                <Eye className="h-[18px] w-[18px]" aria-hidden="true" />
+              )}
+            </button>
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="password"
-              className="mb-1 block text-xs font-semibold text-slate-700"
-            >
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                id="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-[#0b6e99] focus:outline-none focus:ring-2 focus:ring-[#0e9aa7]/20"
-              />
-            </div>
-          </div>
-
+        <div className="pt-2">
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-[#082154] py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#051638] transition-colors disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#082154] px-5 py-3.5 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#0B6E99] focus:outline-none focus:ring-2 focus:ring-[#0E9AA7]/40 disabled:cursor-not-allowed disabled:opacity-65"
           >
-            {loading ? "Signing in…" : "Sign In"}
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin text-[#F5A623]" aria-hidden="true" />
+                <span>Signing in…</span>
+              </>
+            ) : (
+              <span>Sign In</span>
+            )}
           </button>
-        </form>
-
-        <p className="mt-6 text-center text-[11px] text-slate-400">
-          Ocean6 Holidays &bull; Timezone: Asia/Kolkata (IST) &bull; All sessions are audited
-        </p>
-      </div>
+        </div>
+      </form>
     </div>
   );
 }
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#f4f7fb] via-[#e9f4f8] to-[#f4f7fb] px-4 py-12">
-      <Suspense fallback={<div className="text-sm text-slate-500">Loading…</div>}>
+    <main className="flex min-h-screen w-full items-center justify-center bg-[#F4F7FA] px-4 sm:px-6 py-12">
+      <Suspense
+        fallback={
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-500 shadow-sm">
+            <Loader2 className="h-4 w-4 animate-spin text-[#0B6E99]" />
+            Loading…
+          </div>
+        }
+      >
         <LoginForm />
       </Suspense>
-    </div>
+    </main>
   );
 }

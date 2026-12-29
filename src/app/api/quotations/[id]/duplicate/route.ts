@@ -13,7 +13,10 @@ export async function POST(
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
-  const source = await prisma.quotation.findUnique({ where: { id } });
+  const source = await prisma.quotation.findUnique({
+    where: { id },
+    include: { stayDays: { orderBy: [{ stayDate: "asc" }, { dayNumber: "asc" }] } },
+  });
   if (!source) {
     return NextResponse.json({ error: "Quotation not found." }, { status: 404 });
   }
@@ -105,6 +108,20 @@ export async function POST(
       expiresAt: new Date(Date.now() + source.validityHours * 60 * 60 * 1000),
       specialRemarks: source.specialRemarks,
       createdById: session.userId,
+      ...(source.stayDays.length > 0
+        ? {
+            stayDays: {
+              create: source.stayDays.map((sd, idx) => ({
+                dayNumber: idx + 1,
+                stayDate: sd.stayDate,
+                destination: sd.destination,
+                propertyName: sd.propertyName,
+                roomType: sd.roomType,
+                notes: sd.notes,
+              })),
+            },
+          }
+        : {}),
     },
   });
 

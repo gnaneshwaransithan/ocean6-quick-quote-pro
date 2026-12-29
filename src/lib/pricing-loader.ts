@@ -22,7 +22,24 @@ export interface FullPricingConfig extends PricingRuleContext {
   dataRetentionDays: number;
 }
 
-export async function loadPricingConfigFromDb(): Promise<FullPricingConfig> {
+const PRICING_CACHE_TTL_MS = 30_000; // 30s TTL for global non-user-specific reference data
+let cachedPricingConfig: { data: FullPricingConfig; expiresAt: number } | null = null;
+
+export function invalidatePricingConfigCache(): void {
+  cachedPricingConfig = null;
+}
+
+export async function loadPricingConfigFromDb(options?: {
+  skipCache?: boolean;
+}): Promise<FullPricingConfig> {
+  if (
+    !options?.skipCache &&
+    cachedPricingConfig &&
+    Date.now() < cachedPricingConfig.expiresAt
+  ) {
+    return cachedPricingConfig.data;
+  }
+
   try {
     const [settings, accommodations, vehicles, regionalSurcharges, blackoutRules] =
       await Promise.all([
@@ -43,7 +60,7 @@ export async function loadPricingConfigFromDb(): Promise<FullPricingConfig> {
         }),
       ]);
 
-    return {
+    const result: FullPricingConfig = {
       companyName: settings?.companyName ?? DEFAULT_PRICING_SETTINGS.companyName,
       logoPath: settings?.logoPath ?? DEFAULT_PRICING_SETTINGS.logoPath,
       regularMarkupPercent: settings
@@ -129,6 +146,11 @@ export async function loadPricingConfigFromDb(): Promise<FullPricingConfig> {
             }))
           : DEFAULT_BLACKOUT_RULES,
     };
+    cachedPricingConfig = {
+      data: result,
+      expiresAt: Date.now() + PRICING_CACHE_TTL_MS,
+    };
+    return result;
   } catch {
     return {
       ...DEFAULT_PRICING_SETTINGS,

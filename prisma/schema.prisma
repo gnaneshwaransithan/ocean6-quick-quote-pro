@@ -313,6 +313,7 @@ model Quotation {
   updatedAt                   DateTime        @updatedAt
 
   shareLogs                   QuotationShareLog[]
+  stayDays                    QuotationStayDay[]
 
   @@index([quoteId])
   @@index([status, isArchived])
@@ -369,4 +370,54 @@ model ActivityLog {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+model MasterDestination {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  stateName String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, name])
+}
+
+model MasterProperty {
+  id              String   @id @default(cuid())
+  name            String
+  destinationName String   @default("")
+  defaultRoomType String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([name, destinationName])
+  @@index([isActive, destinationName])
+}
+
+model MasterRoomType {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, name])
+}
+
+model QuotationStayDay {
+  id           String    @id @default(cuid())
+  quotationId  String
+  quotation    Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  dayNumber    Int
+  stayDate     DateTime  @db.Date
+  destination  String
+  propertyName String
+  roomType     String
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([quotationId, stayDate])
 }

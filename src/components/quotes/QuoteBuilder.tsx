@@ -26,6 +26,7 @@ import {
   INDIAN_STATES_AND_UTS,
   MEAL_PLAN_LABELS,
 } from "@/lib/constants/india";
+import { detectDestinationSuggestions } from "@/lib/constants/destination-lookup";
 import {
   calculateQuotation,
   type AdditionalCostItemInput,
@@ -56,6 +57,53 @@ import {
   inputClassName,
   SectionCard,
 } from "@/components/ui/FormPrimitives";
+import {
+  DayWiseStayPlan,
+  type StayDayDraft,
+} from "@/components/quotes/DayWiseStayPlan";
+
+export interface EditableQuotationData {
+  id: string;
+  quoteId: string;
+  guestName: string;
+  countryCode: string;
+  whatsappNumber: string;
+  guestEmail: string;
+  adults: number;
+  children: number;
+  childAges: number[];
+  destinations: string[];
+  states: string[];
+  pickupPoint: string;
+  dropPoint: string;
+  samePickupDrop: boolean;
+  checkInDate: string;
+  checkOutDate: string;
+  roomCount: number;
+  occupancyType: OccupancyTypeInput;
+  singleRooms: number;
+  doubleRooms: number;
+  tripleRooms: number;
+  accommodationCategoryCode: string;
+  mealPlan: MealPlanInput;
+  roomType: string;
+  extraBeds: number;
+  roomRateOverride: string;
+  extraBedRateOverride: string;
+  vehicleCategoryCode: string;
+  vehicleCount: number;
+  vehicleType: string;
+  vehicleRateOverride: string;
+  overrideIncludesRegionalSurcharge: boolean;
+  overrideReason: string;
+  transportInclusions: TransportInclusionsInput;
+  additionalCosts: AdditionalCostItemInput[];
+  stayDays: StayDayDraft[];
+  discountType: DiscountTypeInput;
+  discountValue: number;
+  validityHours: number;
+  specialRemarks: string;
+}
 
 interface BuilderProps {
   pricingConfig: PricingRuleContext & {
@@ -67,10 +115,12 @@ interface BuilderProps {
   };
   userRole: "SUPER_ADMIN" | "MANAGER" | "SALES_EXECUTIVE";
   userName: string;
+  initialQuote?: EditableQuotationData;
 }
 
-export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
+export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderProps) {
   const router = useRouter();
+  const isEditing = Boolean(initialQuote);
   const canSeeInternal = userRole === "SUPER_ADMIN" || userRole === "MANAGER";
   const canOverride = userRole === "SUPER_ADMIN" || userRole === "MANAGER";
 
@@ -78,70 +128,92 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
   const defaultCheckOut = useMemo(() => addDaysISO(tomorrowISOInIST(), 2), []);
 
   // Guest state
-  const [guestName, setGuestName] = useState("");
-  const [countryCode, setCountryCode] = useState("+91");
-  const [whatsappNumber, setWhatsappNumber] = useState("");
-  const [guestEmail, setGuestEmail] = useState("");
-  const [adults, setAdults] = useState(2);
-  const [children, setChildren] = useState(0);
-  const [childAges, setChildAges] = useState<number[]>([]);
+  const [guestName, setGuestName] = useState(initialQuote?.guestName ?? "");
+  const [countryCode, setCountryCode] = useState(initialQuote?.countryCode ?? "+91");
+  const [whatsappNumber, setWhatsappNumber] = useState(initialQuote?.whatsappNumber ?? "");
+  const [guestEmail, setGuestEmail] = useState(initialQuote?.guestEmail ?? "");
+  const [adults, setAdults] = useState(initialQuote?.adults ?? 2);
+  const [children, setChildren] = useState(initialQuote?.children ?? 0);
+  const [childAges, setChildAges] = useState<number[]>(initialQuote?.childAges ?? []);
 
   // Destination & Travel state
   const [destinationInput, setDestinationInput] = useState("");
-  const [destinations, setDestinations] = useState<string[]>([]);
+  const [destinations, setDestinations] = useState<string[]>(initialQuote?.destinations ?? []);
   const [stateSearch, setStateSearch] = useState("");
-  const [selectedStates, setSelectedStates] = useState<string[]>(["West Bengal"]);
-  const [pickupPoint, setPickupPoint] = useState("");
-  const [dropPoint, setDropPoint] = useState("");
-  const [samePickupDrop, setSamePickupDrop] = useState(true);
-  const [checkInDate, setCheckInDate] = useState(defaultCheckIn);
-  const [checkOutDate, setCheckOutDate] = useState(defaultCheckOut);
+  const [selectedStates, setSelectedStates] = useState<string[]>(initialQuote?.states ?? []);
+  const [pickupPoint, setPickupPoint] = useState(initialQuote?.pickupPoint ?? "");
+  const [dropPoint, setDropPoint] = useState(initialQuote?.dropPoint ?? "");
+  const [samePickupDrop, setSamePickupDrop] = useState(initialQuote?.samePickupDrop ?? true);
+  const [checkInDate, setCheckInDate] = useState(initialQuote?.checkInDate ?? defaultCheckIn);
+  const [checkOutDate, setCheckOutDate] = useState(initialQuote?.checkOutDate ?? defaultCheckOut);
 
   // Accommodation state
-  const [roomCount, setRoomCount] = useState(1);
-  const [occupancyType, setOccupancyType] = useState<OccupancyTypeInput>("DOUBLE");
-  const [singleRooms, setSingleRooms] = useState(0);
-  const [doubleRooms, setDoubleRooms] = useState(1);
-  const [tripleRooms, setTripleRooms] = useState(0);
-  const [accommodationCategoryCode, setAccommodationCategoryCode] = useState("DELUXE");
-  const [mealPlan, setMealPlan] = useState<MealPlanInput>("CP");
-  const [roomType, setRoomType] = useState("AC");
-  const [extraBeds, setExtraBeds] = useState(0);
-  const [roomRateOverride, setRoomRateOverride] = useState<string>("");
-  const [extraBedRateOverride, setExtraBedRateOverride] = useState<string>("");
+  const [roomCount, setRoomCount] = useState(initialQuote?.roomCount ?? 1);
+  const [occupancyType, setOccupancyType] = useState<OccupancyTypeInput>(
+    initialQuote?.occupancyType ?? "DOUBLE"
+  );
+  const [singleRooms, setSingleRooms] = useState(initialQuote?.singleRooms ?? 0);
+  const [doubleRooms, setDoubleRooms] = useState(initialQuote?.doubleRooms ?? 1);
+  const [tripleRooms, setTripleRooms] = useState(initialQuote?.tripleRooms ?? 0);
+  const [accommodationCategoryCode, setAccommodationCategoryCode] = useState(
+    initialQuote?.accommodationCategoryCode ?? "DELUXE"
+  );
+  const [mealPlan, setMealPlan] = useState<MealPlanInput>(initialQuote?.mealPlan ?? "CP");
+  const [roomType, setRoomType] = useState(initialQuote?.roomType ?? "AC");
+  const [extraBeds, setExtraBeds] = useState(initialQuote?.extraBeds ?? 0);
+  const [roomRateOverride, setRoomRateOverride] = useState<string>(
+    initialQuote?.roomRateOverride ?? ""
+  );
+  const [extraBedRateOverride, setExtraBedRateOverride] = useState<string>(
+    initialQuote?.extraBedRateOverride ?? ""
+  );
 
   // Transportation state
-  const [vehicleCategoryCode, setVehicleCategoryCode] = useState("ETIOS_DZIRE");
-  const [vehicleCount, setVehicleCount] = useState(1);
-  const [vehicleType, setVehicleType] = useState("AC");
-  const [vehicleRateOverride, setVehicleRateOverride] = useState<string>("");
+  const [vehicleCategoryCode, setVehicleCategoryCode] = useState(
+    initialQuote?.vehicleCategoryCode ?? "ETIOS_DZIRE"
+  );
+  const [vehicleCount, setVehicleCount] = useState(initialQuote?.vehicleCount ?? 1);
+  const [vehicleType, setVehicleType] = useState(initialQuote?.vehicleType ?? "AC");
+  const [vehicleRateOverride, setVehicleRateOverride] = useState<string>(
+    initialQuote?.vehicleRateOverride ?? ""
+  );
   const [overrideIncludesRegionalSurcharge, setOverrideIncludesRegionalSurcharge] =
-    useState(false);
+    useState(initialQuote?.overrideIncludesRegionalSurcharge ?? false);
   const [transportInclusions, setTransportInclusions] =
-    useState<TransportInclusionsInput>({
-      driverAllowance: true,
-      toll: true,
-      parking: true,
-      fuel: true,
-      interstateTaxes: false,
-    });
+    useState<TransportInclusionsInput>(
+      initialQuote?.transportInclusions ?? {
+        driverAllowance: true,
+        toll: true,
+        parking: true,
+        fuel: true,
+        interstateTaxes: false,
+      }
+    );
 
   // Additional costs
-  const [additionalCosts, setAdditionalCosts] = useState<AdditionalCostItemInput[]>([]);
+  const [additionalCosts, setAdditionalCosts] = useState<AdditionalCostItemInput[]>(
+    initialQuote?.additionalCosts ?? []
+  );
+
+  // Day-wise stay plan
+  const [stayDays, setStayDays] = useState<StayDayDraft[]>(initialQuote?.stayDays ?? []);
 
   // Commercials
-  const [discountType, setDiscountType] = useState<DiscountTypeInput>("NONE");
-  const [discountValue, setDiscountValue] = useState<number>(0);
-  const [validityHours, setValidityHours] = useState<number>(
-    pricingConfig.defaultValidityHours || 48
+  const [discountType, setDiscountType] = useState<DiscountTypeInput>(
+    initialQuote?.discountType ?? "NONE"
   );
-  const [specialRemarks, setSpecialRemarks] = useState("");
-  const [overrideReason, setOverrideReason] = useState("");
+  const [discountValue, setDiscountValue] = useState<number>(initialQuote?.discountValue ?? 0);
+  const [validityHours, setValidityHours] = useState<number>(
+    initialQuote?.validityHours ?? (pricingConfig.defaultValidityHours || 48)
+  );
+  const [specialRemarks, setSpecialRemarks] = useState(initialQuote?.specialRemarks ?? "");
+  const [overrideReason, setOverrideReason] = useState(initialQuote?.overrideReason ?? "");
 
   // UI state
+  const [activeTab, setActiveTab] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [saving, setSaving] = useState(false);
   const [savedQuote, setSavedQuote] = useState<{ id: string; quoteId: string } | null>(
-    null
+    initialQuote ? { id: initialQuote.id, quoteId: initialQuote.quoteId } : null
   );
   const [pendingShareLogId, setPendingShareLogId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -209,6 +281,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
         additionalCosts,
         discountType,
         discountValue,
+        allowPastCheckInDate: isEditing,
       },
       pricingConfig
     );
@@ -244,6 +317,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
     additionalCosts,
     discountType,
     discountValue,
+    isEditing,
     pricingConfig,
   ]);
 
@@ -252,6 +326,11 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
     if (!q) return INDIAN_STATES_AND_UTS;
     return INDIAN_STATES_AND_UTS.filter((s) => s.toLowerCase().includes(q));
   }, [stateSearch]);
+
+  const destinationSuggestions = useMemo(
+    () => detectDestinationSuggestions(effectiveDestinations),
+    [effectiveDestinations]
+  );
 
   function handleChildrenChange(next: number) {
     const count = Math.max(0, Math.min(50, next));
@@ -353,6 +432,24 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
       finalPayable: calculation.finalPayable,
       perPersonWithGst: calculation.perPersonWithGst,
       specialRemarks: specialRemarks.trim() || null,
+      stayDays: stayDays
+        .filter(
+          (sd) =>
+            sd.stayDate &&
+            (sd.destination.trim() ||
+              sd.propertyName.trim() ||
+              sd.roomType.trim() ||
+              sd.notes?.trim())
+        )
+        .sort((a, b) => a.stayDate.localeCompare(b.stayDate))
+        .map((sd, idx) => ({
+          dayNumber: idx + 1,
+          stayDate: sd.stayDate,
+          destination: sd.destination.trim(),
+          propertyName: sd.propertyName.trim(),
+          roomType: sd.roomType.trim(),
+          notes: sd.notes?.trim() || null,
+        })),
       validityHours,
       contactNumbers: pricingConfig.contactNumbers,
       termsUrl: pricingConfig.termsUrl,
@@ -386,11 +483,24 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
       return null;
     }
 
+    if (isEditing && initialQuote) {
+      const confirmed = window.confirm(
+        `Save changes to existing quotation ${initialQuote.quoteId}? This updates the same record without creating a duplicate.`
+      );
+      if (!confirmed) return null;
+    }
+
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await fetch("/api/quotations", {
-        method: "POST",
+      const endpoint =
+        isEditing && initialQuote
+          ? `/api/quotations/${initialQuote.id}`
+          : "/api/quotations";
+      const method = isEditing ? "PUT" : "POST";
+
+      const res = await fetch(endpoint, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           guestName: guestName.trim(),
@@ -437,6 +547,23 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
           vehicleType,
           transportInclusions,
           additionalCosts: additionalCosts.filter((c) => c.name.trim() !== ""),
+          stayDays: stayDays
+            .filter(
+              (sd) =>
+                sd.stayDate &&
+                (sd.destination.trim() ||
+                  sd.propertyName.trim() ||
+                  sd.roomType.trim() ||
+                  sd.notes?.trim())
+            )
+            .sort((a, b) => a.stayDate.localeCompare(b.stayDate))
+            .map((sd) => ({
+              stayDate: sd.stayDate,
+              destination: sd.destination.trim(),
+              propertyName: sd.propertyName.trim(),
+              roomType: sd.roomType.trim(),
+              notes: sd.notes?.trim() || null,
+            })),
           discountType,
           discountValue,
           validityHours,
@@ -446,9 +573,26 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
         }),
       });
 
-      const data = await res.json();
+      const contentType = res.headers.get("content-type") || "";
+      const data = contentType.includes("application/json")
+        ? await res.json()
+        : null;
+
       if (!res.ok) {
-        setFeedback({ type: "error", message: data.error || "Failed to save quotation." });
+        setFeedback({
+          type: "error",
+          message:
+            data?.error ||
+            `Failed to save quotation (HTTP ${res.status} ${res.statusText}).`,
+        });
+        return null;
+      }
+
+      if (!data?.quotation?.id) {
+        setFeedback({
+          type: "error",
+          message: "Unexpected server response while saving quotation.",
+        });
         return null;
       }
 
@@ -456,13 +600,21 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
       setSavedQuote(ref);
       setFeedback({
         type: "success",
-        message: saveAsDraft
-          ? `Draft saved with reference ${ref.quoteId}.`
-          : `Quotation ${ref.quoteId} saved permanently with pricing snapshot.`,
+        message: isEditing
+          ? `Quotation ${ref.quoteId} updated successfully.`
+          : saveAsDraft
+            ? `Draft saved with reference ${ref.quoteId}.`
+            : `Quotation ${ref.quoteId} saved permanently with pricing snapshot.`,
       });
       return ref;
-    } catch {
-      setFeedback({ type: "error", message: "Network error while saving quotation." });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error && err.message
+            ? `Unable to save quotation: ${err.message}`
+            : "Network error while saving quotation.",
+      });
       return null;
     } finally {
       setSaving(false);
@@ -548,6 +700,53 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  function handleLoadDarjeelingExample() {
+    setGuestName("Subhajit Roy");
+    setCountryCode("+91");
+    setWhatsappNumber("9830123456");
+    setGuestEmail("");
+    setAdults(4);
+    setChildren(0);
+    setChildAges([]);
+    setDestinationInput("");
+    setDestinations(["Darjeeling"]);
+    setSelectedStates(["West Bengal"]);
+    setPickupPoint("Bagdogra Airport (IXB)");
+    setDropPoint("Bagdogra Airport (IXB)");
+    setSamePickupDrop(true);
+    const start = tomorrowISOInIST();
+    setCheckInDate(start);
+    setCheckOutDate(addDaysISO(start, 2));
+    setRoomCount(2);
+    setOccupancyType("DOUBLE");
+    setSingleRooms(0);
+    setDoubleRooms(2);
+    setTripleRooms(0);
+    setAccommodationCategoryCode("DELUXE");
+    setMealPlan("CP");
+    setRoomType("AC");
+    setExtraBeds(0);
+    setRoomRateOverride("");
+    setExtraBedRateOverride("");
+    setVehicleCategoryCode("ERTIGA_BOLERO");
+    setVehicleCount(1);
+    setVehicleType("AC");
+    setVehicleRateOverride("");
+    setOverrideIncludesRegionalSurcharge(false);
+    setAdditionalCosts([]);
+    setStayDays([]);
+    setDiscountType("NONE");
+    setDiscountValue(0);
+    setSpecialRemarks("");
+    setOverrideReason("");
+    setSavedQuote(null);
+    setPendingShareLogId(null);
+    setFeedback({
+      type: "info",
+      message: "Loaded Darjeeling example (4 pax, 2N/3D, 2 Deluxe rooms, 1 Ertiga / Bolero).",
+    });
+  }
+
   function handleReset() {
     setGuestName("");
     setWhatsappNumber("");
@@ -557,7 +756,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
     setChildAges([]);
     setDestinationInput("");
     setDestinations([]);
-    setSelectedStates(["West Bengal"]);
+    setSelectedStates([]);
     setPickupPoint("");
     setDropPoint("");
     setSamePickupDrop(true);
@@ -580,6 +779,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
     setVehicleRateOverride("");
     setOverrideIncludesRegionalSurcharge(false);
     setAdditionalCosts([]);
+    setStayDays([]);
     setDiscountType("NONE");
     setDiscountValue(0);
     setSpecialRemarks("");
@@ -615,6 +815,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
       vehicleType,
       transportInclusions,
       specialRemarks,
+      stayDays,
       validityHours,
       calculation,
       savedQuote,
@@ -622,37 +823,68 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
   );
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-[#082154] flex items-center gap-2">
-            <FilePlus2 className="h-5 w-5 text-[#0e9aa7]" />
-            Create New Quotation
+    <div className="space-y-4">
+      {/* Compact single-row Header for clean vertical alignment */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="hidden lg:flex items-center gap-2 text-lg font-bold tracking-tight text-[#082154] mr-1">
+            <FilePlus2 className="h-5 w-5 text-[#0E9AA7]" />
+            {isEditing ? "Edit Quotation" : "Create New Quote"}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Live costing engine &bull; All dates in IST (DD/MM/YYYY) &bull; Currency: INR (₹)
-            {savedQuote && (
-              <span className="ml-2 inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                Saved: {savedQuote.quoteId}
-              </span>
+          <span
+            className={cn(
+              "inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold",
+              isEditing
+                ? "bg-[#FFF7E6] border-[#F5A623]/40 text-[#9A5B00]"
+                : "bg-[#EBF4FA] border-[#0B6E99]/20 text-[#0B6E99]"
             )}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleReset}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset / New
-          </button>
-          {savedQuote && (
+            {isEditing && initialQuote
+              ? `Editing: ${initialQuote.quoteId}`
+              : savedQuote
+                ? `Saved: ${savedQuote.quoteId}`
+                : "New Quotation"}
+          </span>
+          <span className="text-xs text-slate-500">
+            {isEditing
+              ? "Changes update this existing quotation ID (no duplicate created)"
+              : "Reference ID auto-assigned on save"}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {isEditing ? (
             <button
               type="button"
               onClick={() => router.push("/quotes")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0b6e99] bg-[#e6f6f7] px-3 py-2 text-xs font-semibold text-[#082154] hover:bg-teal-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#082154] shadow-[0_1px_2px_rgba(8,33,84,0.04)] hover:bg-slate-50 transition-colors"
+            >
+              Cancel &amp; Back to History
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={handleLoadDarjeelingExample}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#082154] shadow-[0_1px_2px_rgba(8,33,84,0.04)] hover:bg-slate-50 transition-colors"
+              >
+                Load Darjeeling Example
+              </button>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#082154] shadow-[0_1px_2px_rgba(8,33,84,0.04)] hover:bg-slate-50 transition-colors"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset / New Quote
+              </button>
+            </>
+          )}
+          {savedQuote && !isEditing && (
+            <button
+              type="button"
+              onClick={() => router.push("/quotes")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0B6E99]/30 bg-[#EBF4FA] px-3.5 py-2 text-xs font-semibold text-[#082154] hover:bg-[#E6F6F7]"
             >
               View in History
             </button>
@@ -682,61 +914,97 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
         </div>
       )}
 
+      {/* 5-Tab Navigation Bar */}
+      <div className="rounded-xl border border-slate-200/80 bg-white px-2 shadow-[0_1px_2px_rgba(8,33,84,0.04)] overflow-x-auto">
+        <div className="grid min-w-[740px] grid-cols-5">
+          {(
+            [
+              { id: 1, label: "1. Guest Details" },
+              { id: 2, label: "2. Destination & Dates" },
+              { id: 3, label: "3. Day-wise Stay Plan" },
+              { id: 4, label: "4. Accommodation & Transport" },
+              { id: 5, label: "5. Review & Quote" },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "px-2.5 py-3 text-xs sm:text-[13px] whitespace-nowrap transition-colors border-b-2 text-center",
+                  active
+                    ? "border-[#0B6E99] font-semibold text-[#0B6E99]"
+                    : "border-transparent font-medium text-slate-600 hover:text-[#082154] hover:bg-slate-50/60"
+                )}
+              >
+                {tab.label}
+                {tab.id === 3 && stayDays.length > 0 && (
+                  <span className="ml-1.5 inline-flex items-center rounded-full bg-[#E6F6F7] px-1.5 py-0.5 text-[10px] font-bold text-[#0B6E99]">
+                    {stayDays.length}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Two-column layout on desktop */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
-        {/* LEFT COLUMN: Inputs */}
+        {/* LEFT COLUMN: Tabbed Inputs */}
         <div className="space-y-5 xl:col-span-7">
-          {/* Guest Information */}
+          {activeTab === 1 && (
+            <>
+          {/* Guest Information matching reference screenshot */}
           <SectionCard
             title="Guest Information"
-            subtitle="Mandatory contact details & passenger breakdown"
+            subtitle="Fields marked * are mandatory"
             icon={<User className="h-4 w-4" />}
           >
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
+            <div className="space-y-4">
+              <div>
                 <FieldLabel htmlFor="guestName" required>
-                  Guest Full Name
+                  Guest Name
                 </FieldLabel>
                 <input
                   id="guestName"
                   type="text"
                   value={guestName}
                   onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="e.g., Rahul Sharma"
+                  placeholder="e.g. Subhajit Roy"
                   className={inputClassName}
                 />
-              </div>
-
-              <div>
-                <FieldLabel htmlFor="countryCode" required>
-                  Country Code
-                </FieldLabel>
-                <select
-                  id="countryCode"
-                  value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value)}
-                  className={inputClassName}
-                >
-                  {COUNTRY_DIAL_CODES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               <div>
                 <FieldLabel htmlFor="whatsappNumber" required>
-                  WhatsApp Number
+                  Guest WhatsApp Number
                 </FieldLabel>
-                <input
-                  id="whatsappNumber"
-                  type="tel"
-                  value={whatsappNumber}
-                  onChange={(e) => setWhatsappNumber(e.target.value)}
-                  placeholder="98765 43210"
-                  className={inputClassName}
-                />
+                <div className="flex gap-2">
+                  <select
+                    id="countryCode"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    aria-label="Country Code"
+                    className="w-[116px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2.5 text-sm text-slate-900 focus:border-[#0B6E99] focus:outline-none focus:ring-2 focus:ring-[#0E9AA7]/20"
+                  >
+                    {COUNTRY_DIAL_CODES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} ({c.iso})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    id="whatsappNumber"
+                    type="tel"
+                    value={whatsappNumber}
+                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                    placeholder="9874361951"
+                    className={inputClassName}
+                  />
+                </div>
                 {whatsappNumber.trim() !== "" && (
                   <p
                     className={cn(
@@ -751,49 +1019,76 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                 )}
               </div>
 
-              <div className="sm:col-span-2">
-                <FieldLabel htmlFor="guestEmail">Email Address (Optional)</FieldLabel>
-                <input
-                  id="guestEmail"
-                  type="email"
-                  value={guestEmail}
-                  onChange={(e) => setGuestEmail(e.target.value)}
-                  placeholder="guest@example.com"
-                  className={inputClassName}
-                />
-              </div>
+              {/* Adults & Children side-by-side steppers */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <FieldLabel htmlFor="adults" required>
+                    Adults (12+ yrs)
+                  </FieldLabel>
+                  <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setAdults((prev) => Math.max(1, prev - 1))}
+                      aria-label="Decrease adults"
+                      className="flex h-11 w-12 shrink-0 items-center justify-center border-r border-slate-200 text-lg font-medium text-[#082154] hover:bg-slate-50 active:bg-slate-100"
+                    >
+                      −
+                    </button>
+                    <input
+                      id="adults"
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={adults}
+                      onChange={(e) => setAdults(Math.max(1, Number(e.target.value) || 1))}
+                      className="h-11 w-full bg-transparent text-center text-sm font-semibold text-[#082154] tabular-nums focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAdults((prev) => Math.min(200, prev + 1))}
+                      aria-label="Increase adults"
+                      className="flex h-11 w-12 shrink-0 items-center justify-center border-l border-slate-200 text-lg font-medium text-[#082154] hover:bg-slate-50 active:bg-slate-100"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
 
-              <div>
-                <FieldLabel htmlFor="adults" required>
-                  Adults (12+ yrs)
-                </FieldLabel>
-                <input
-                  id="adults"
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={adults}
-                  onChange={(e) => setAdults(Math.max(1, Number(e.target.value) || 1))}
-                  className={inputClassName}
-                />
-              </div>
-
-              <div>
-                <FieldLabel htmlFor="children">Children (0–11 yrs)</FieldLabel>
-                <input
-                  id="children"
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={children}
-                  onChange={(e) => handleChildrenChange(Number(e.target.value) || 0)}
-                  className={inputClassName}
-                />
+                <div>
+                  <FieldLabel htmlFor="children">Children (2–11 yrs)</FieldLabel>
+                  <div className="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => handleChildrenChange(children - 1)}
+                      aria-label="Decrease children"
+                      className="flex h-11 w-12 shrink-0 items-center justify-center border-r border-slate-200 text-lg font-medium text-[#082154] hover:bg-slate-50 active:bg-slate-100"
+                    >
+                      −
+                    </button>
+                    <input
+                      id="children"
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={children}
+                      onChange={(e) => handleChildrenChange(Number(e.target.value) || 0)}
+                      className="h-11 w-full bg-transparent text-center text-sm font-semibold text-[#082154] tabular-nums focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleChildrenChange(children + 1)}
+                      aria-label="Increase children"
+                      className="flex h-11 w-12 shrink-0 items-center justify-center border-l border-slate-200 text-lg font-medium text-[#082154] hover:bg-slate-50 active:bg-slate-100"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {children > 0 && (
-                <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <p className="mb-2 text-xs font-semibold text-slate-700">
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                  <p className="mb-2 text-xs font-semibold text-[#082154]">
                     Child Ages (years)
                   </p>
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
@@ -818,19 +1113,48 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                 </div>
               )}
 
-              <div className="sm:col-span-2 flex items-center justify-between rounded-lg bg-[#e6f6f7] px-3.5 py-2 text-xs font-semibold text-[#082154]">
-                <span>Total Pax (Adults + Children)</span>
-                <span className="text-base font-bold text-[#0b6e99]">
-                  {calculation.totalPax} Guests
-                </span>
+              {/* Total Pax Auto-calculated box */}
+              <div>
+                <FieldLabel>Total Pax (Auto-calculated)</FieldLabel>
+                <div className="rounded-xl border border-slate-200 bg-[#F2F6FA] px-4 py-2.5 text-sm font-semibold text-[#082154]">
+                  {calculation.totalPax} Guest{calculation.totalPax === 1 ? "" : "s"}
+                </div>
+              </div>
+
+              <div>
+                <FieldLabel htmlFor="guestEmail">
+                  Guest Email <span className="font-normal text-slate-400">(Optional)</span>
+                </FieldLabel>
+                <input
+                  id="guestEmail"
+                  type="email"
+                  value={guestEmail}
+                  onChange={(e) => setGuestEmail(e.target.value)}
+                  placeholder="guest@example.com"
+                  className={inputClassName}
+                />
               </div>
             </div>
           </SectionCard>
 
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setActiveTab(2)}
+              className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
+            >
+              Next: Destination &amp; Dates →
+            </button>
+          </div>
+            </>
+          )}
+
+          {activeTab === 2 && (
+            <>
           {/* Destination & Travel */}
           <SectionCard
-            title="Destination & Travel Details"
-            subtitle="Multi-destination, state/UT selection & auto-synced dates"
+            title="Destination & Travel Dates"
+            subtitle="Asia/Kolkata (IST)"
             icon={<MapPin className="h-4 w-4" />}
           >
             <div className="space-y-4">
@@ -880,6 +1204,48 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                         </button>
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {destinationSuggestions.length > 0 && (
+                  <div className="mt-2.5 rounded-xl border border-[#0B6E99]/20 bg-[#EBF4FA]/70 px-3 py-2.5 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-[#082154]">
+                      Suggested District &amp; State/UT (manual confirmation required)
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {destinationSuggestions.map((s) => {
+                        const alreadySelected = selectedStates.includes(s.stateName);
+                        return (
+                          <div
+                            key={`${s.destination}-${s.stateName}`}
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px]"
+                          >
+                            <span className="text-slate-700">
+                              <strong className="text-[#082154]">{s.destination}</strong> —{" "}
+                              {s.district} district,{" "}
+                              <strong className="text-[#0B6E99]">{s.stateName}</strong>
+                            </span>
+                            {alreadySelected ? (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                Selected
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedStates((prev) =>
+                                    prev.includes(s.stateName) ? prev : [...prev, s.stateName]
+                                  )
+                                }
+                                className="rounded-md bg-[#082154] px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-[#0B6E99]"
+                              >
+                                Use {s.stateName}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -990,7 +1356,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                   <input
                     id="checkInDate"
                     type="date"
-                    min={defaultCheckIn}
+                    min={isEditing ? undefined : defaultCheckIn}
                     value={checkInDate}
                     onChange={(e) => handleCheckInChange(e.target.value)}
                     className={inputClassName}
@@ -1042,6 +1408,58 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
             </div>
           </SectionCard>
 
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab(1)}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              ← Back
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab(3)}
+              className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
+            >
+              Next: Day-wise Stay Plan →
+            </button>
+          </div>
+            </>
+          )}
+
+          {activeTab === 3 && (
+            <>
+              <DayWiseStayPlan
+                stayDays={stayDays}
+                onChange={setStayDays}
+                checkInDate={checkInDate}
+                checkOutDate={checkOutDate}
+                nights={nights}
+                defaultDestinations={effectiveDestinations}
+                defaultRoomType={roomType}
+              />
+
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(2)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(4)}
+                  className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
+                >
+                  Next: Accommodation &amp; Transport →
+                </button>
+              </div>
+            </>
+          )}
+
+          {activeTab === 4 && (
+            <>
           {/* Accommodation */}
           <SectionCard
             title="Accommodation Configuration"
@@ -1356,6 +1774,27 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
             </div>
           </SectionCard>
 
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab(3)}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              ← Back
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab(5)}
+              className="rounded-xl bg-[#082154] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors"
+            >
+              Next: Review &amp; Quote →
+            </button>
+          </div>
+            </>
+          )}
+
+          {activeTab === 5 && (
+            <>
           {/* Additional Costs */}
           <SectionCard
             title="Additional Costs"
@@ -1534,15 +1973,27 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
               </div>
             </div>
           </SectionCard>
+
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={() => setActiveTab(4)}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              ← Back to Accommodation &amp; Transport
+            </button>
+          </div>
+            </>
+          )}
         </div>
 
-        {/* RIGHT COLUMN: Sticky Live Costing & Actions */}
-        <div className="space-y-4 xl:col-span-5 xl:sticky xl:top-5">
+        {/* RIGHT COLUMN: Viewport-fitted Sticky Live Costing & Actions */}
+        <div className="space-y-3 xl:col-span-5 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:flex xl:flex-col min-h-0">
           {/* Validation Errors */}
           {calculation.errors.length > 0 && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 space-y-1">
+            <div className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 space-y-1">
               <p className="font-bold flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 Action Required ({calculation.errors.length})
               </p>
               <ul className="list-disc pl-5 space-y-0.5">
@@ -1555,10 +2006,10 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
 
           {/* Business Warnings */}
           {calculation.warnings.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">
+            <div className="shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 space-y-1">
               <p className="font-bold flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#f5a623]" />
-                Pricing & Destination Notices
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#f5a623]" />
+                Pricing &amp; Destination Notices
               </p>
               <ul className="list-disc pl-5 space-y-0.5">
                 {calculation.warnings.map((w, idx) => (
@@ -1568,55 +2019,57 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
             </div>
           )}
 
-          {/* Summary Card */}
-          <div className="rounded-xl border border-slate-200 bg-white shadow-md overflow-hidden">
-            <div className="bg-[#082154] px-5 py-3.5 text-white flex items-center justify-between">
+          {/* Summary Card — auto-fits viewport height */}
+          <div className="flex flex-col min-h-0 rounded-2xl border border-slate-200/80 bg-white shadow-[0_4px_16px_rgba(8,33,84,0.06)] overflow-hidden">
+            <div className="shrink-0 bg-[#082154] px-4 py-3 text-white flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-bold">Live Quotation Summary</h2>
-                <p className="text-[11px] text-slate-300">
+                <h2 className="text-[15px] font-bold leading-tight">Live Quotation Summary</h2>
+                <p className="text-xs text-slate-300 mt-0.5">
                   {calculation.nights}N / {calculation.days}D &bull; {calculation.totalPax} Pax &bull;{" "}
                   {roomCount} Room(s)
                 </p>
               </div>
               {calculation.isBlackoutApplied && (
-                <span className="rounded-full bg-[#f5a623] px-2.5 py-0.5 text-[10px] font-bold text-[#082154] uppercase">
+                <span className="rounded-full bg-[#f5a623] px-2.5 py-0.5 text-[10px] font-bold text-[#082154] uppercase tracking-wide">
                   Blackout
                 </span>
               )}
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="flex-1 min-h-0 xl:overflow-y-auto p-4 space-y-3">
               {/* Internal costing breakdown ONLY for SUPER_ADMIN & MANAGER */}
               {canSeeInternal && (
-                <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/90 px-4 py-3 text-sm">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
                     Internal Costing (Confidential)
                   </p>
-                  <Row label="Accommodation" value={formatINR(calculation.accommodationCost)} />
-                  {calculation.extraBedCost > 0 && (
-                    <Row label="Extra Beds" value={formatINR(calculation.extraBedCost)} />
-                  )}
-                  {calculation.mealPlanCost > 0 && (
-                    <Row label="Meal Plan Add-on" value={formatINR(calculation.mealPlanCost)} />
-                  )}
-                  <Row
-                    label={`Base Vehicle Rate (${vehicleCount}×${calculation.days}d)`}
-                    value={formatINR(calculation.baseVehicleDailyRate * vehicleCount * calculation.days)}
-                  />
-                  {calculation.isRegionalSurchargeApplied && (
+                  <div className="divide-y divide-slate-200/60">
+                    <Row label="Accommodation" value={formatINR(calculation.accommodationCost)} />
+                    {calculation.extraBedCost > 0 && (
+                      <Row label="Extra Beds" value={formatINR(calculation.extraBedCost)} />
+                    )}
+                    {calculation.mealPlanCost > 0 && (
+                      <Row label="Meal Plan Add-on" value={formatINR(calculation.mealPlanCost)} />
+                    )}
                     <Row
-                      label={`Regional Surcharge (${calculation.regionalSurchargePercent}%)`}
-                      value={formatINR(calculation.regionalSurchargeAmount)}
+                      label={`Base Vehicle Rate (${vehicleCount}×${calculation.days}d)`}
+                      value={formatINR(calculation.baseVehicleDailyRate * vehicleCount * calculation.days)}
                     />
-                  )}
-                  <Row label="Adjusted Transport" value={formatINR(calculation.transportCost)} />
-                  {calculation.additionalCostTotal > 0 && (
-                    <Row
-                      label="Additional Costs"
-                      value={formatINR(calculation.additionalCostTotal)}
-                    />
-                  )}
-                  <div className="border-t border-slate-200 pt-1.5 mt-1.5">
+                    {calculation.isRegionalSurchargeApplied && (
+                      <Row
+                        label={`Regional Surcharge (${calculation.regionalSurchargePercent}%)`}
+                        value={formatINR(calculation.regionalSurchargeAmount)}
+                      />
+                    )}
+                    <Row label="Adjusted Transport" value={formatINR(calculation.transportCost)} />
+                    {calculation.additionalCostTotal > 0 && (
+                      <Row
+                        label="Additional Costs"
+                        value={formatINR(calculation.additionalCostTotal)}
+                      />
+                    )}
+                  </div>
+                  <div className="border-t border-slate-300 pt-1.5 mt-1.5">
                     <Row
                       label="Total Internal Cost"
                       value={formatINR(calculation.internalCost)}
@@ -1629,51 +2082,56 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                     <Row
                       label="Gross Quotation"
                       value={formatINR(calculation.grossQuotation)}
+                      bold
                     />
                   </div>
                 </div>
               )}
 
-              {/* Client-facing totals */}
-              <div className="space-y-2 text-sm">
-                {calculation.discountAmount > 0 && (
+              {/* Client-facing totals aligned on identical px-4 rail */}
+              <div className="space-y-2 text-[15px]">
+                <div className="px-4 space-y-0.5">
+                  {calculation.discountAmount > 0 && (
+                    <Row
+                      label="Discount Applied"
+                      value={`-${formatINR(calculation.discountAmount)}`}
+                      className="text-rose-600"
+                      bold
+                    />
+                  )}
                   <Row
-                    label="Discount Applied"
-                    value={`-${formatINR(calculation.discountAmount)}`}
-                    className="text-rose-600"
+                    label="Package Cost (Before GST)"
+                    value={formatINR(calculation.netQuotation)}
+                    bold
                   />
-                )}
-                <Row
-                  label="Package Cost (Before GST)"
-                  value={formatINR(calculation.netQuotation)}
-                  bold
-                />
-                <Row
-                  label={`GST (${calculation.gstPercent}%)`}
-                  value={formatINR(calculation.gstAmount)}
-                />
-                <div className="rounded-lg bg-[#082154] p-3.5 text-white flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wide">
+                  <Row
+                    label={`GST (${calculation.gstPercent}%)`}
+                    value={formatINR(calculation.gstAmount)}
+                    bold
+                  />
+                </div>
+                <div className="rounded-xl bg-[#082154] px-4 py-3 text-white flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wide">
                     Final Payable
                   </span>
-                  <span className="text-xl font-bold text-[#f5a623]">
+                  <span className="text-xl sm:text-2xl font-bold text-[#f5a623] tabular-nums">
                     {formatINR(calculation.finalPayable)}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-center">
-                    <p className="text-[10px] font-semibold uppercase text-slate-500">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Per Person (Excl. GST)
                     </p>
-                    <p className="text-sm font-bold text-[#082154]">
+                    <p className="mt-0.5 text-[15px] font-bold text-[#082154] tabular-nums">
                       {formatINR(calculation.perPersonCost)}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-center">
-                    <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Per Person (Incl. GST)
                     </p>
-                    <p className="text-sm font-bold text-[#0b6e99]">
+                    <p className="mt-0.5 text-[15px] font-bold text-[#0b6e99] tabular-nums">
                       {formatINR(calculation.perPersonWithGst)}
                     </p>
                   </div>
@@ -1682,20 +2140,20 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
 
               {/* Profitability (Managers/Admins only) */}
               {canSeeInternal && (
-                <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+                <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/75 px-4 py-2">
                   <div>
-                    <p className="text-[10px] font-semibold uppercase text-emerald-800">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
                       Gross Profit
                     </p>
-                    <p className="text-sm font-bold text-emerald-900">
+                    <p className="text-[15px] font-bold text-emerald-900 tabular-nums">
                       {formatINR(calculation.grossProfit)}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] font-semibold uppercase text-emerald-800">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
                       Profit Margin
                     </p>
-                    <p className="text-sm font-bold text-emerald-900">
+                    <p className="text-[15px] font-bold text-emerald-900 tabular-nums">
                       {calculation.grossProfitMargin.toFixed(2)}%
                     </p>
                   </div>
@@ -1703,22 +2161,28 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
               )}
 
               {/* Actions */}
-              <div className="grid grid-cols-2 gap-2 pt-2">
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={() => saveQuotation(false)}
                   disabled={saving}
-                  className="col-span-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#082154] py-2.5 text-sm font-semibold text-white hover:bg-[#051638] disabled:opacity-60"
+                  className="col-span-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#082154] py-2.5 text-sm font-semibold text-white hover:bg-[#0B6E99] transition-colors disabled:opacity-60"
                 >
                   <Save className="h-4 w-4 text-[#f5a623]" />
-                  {saving ? "Saving…" : "Save Quotation"}
+                  {saving
+                    ? isEditing
+                      ? "Saving Changes…"
+                      : "Saving…"
+                    : isEditing
+                      ? "Save Changes"
+                      : "Save Quotation"}
                 </button>
 
                 <button
                   type="button"
                   onClick={handleSendWhatsApp}
                   disabled={saving}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                 >
                   <MessageCircle className="h-4 w-4" />
                   Send via WhatsApp
@@ -1728,7 +2192,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                   type="button"
                   onClick={handleDownloadPdf}
                   disabled={saving}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0b6e99] py-2 text-xs font-semibold text-white hover:bg-[#082154] disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0b6e99] py-2 text-xs font-semibold text-white hover:bg-[#082154] disabled:opacity-60"
                 >
                   <Download className="h-4 w-4" />
                   Download PDF
@@ -1737,7 +2201,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(true)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Eye className="h-4 w-4" />
                   Preview Quote
@@ -1746,7 +2210,7 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                 <button
                   type="button"
                   onClick={handleCopyQuote}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   {copied ? (
                     <>
@@ -1761,14 +2225,25 @@ export function QuoteBuilder({ pricingConfig, userRole }: BuilderProps) {
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => saveQuotation(true)}
-                  disabled={saving}
-                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-                >
-                  Save as Draft
-                </button>
+                {isEditing ? (
+                  <button
+                    type="button"
+                    onClick={() => router.push("/quotes")}
+                    disabled={saving}
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => saveQuotation(true)}
+                    disabled={saving}
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    Save as Draft
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1839,11 +2314,21 @@ function Row({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center justify-between gap-2", className)}>
-      <span className={bold ? "font-semibold text-[#082154]" : "text-slate-600"}>
+    <div className={cn("flex items-center justify-between gap-3 py-1", className)}>
+      <span
+        className={cn(
+          "min-w-0 truncate",
+          bold ? "font-semibold text-[#082154]" : "font-medium text-slate-600"
+        )}
+      >
         {label}
       </span>
-      <span className={bold ? "font-bold text-[#082154]" : "font-medium text-slate-800"}>
+      <span
+        className={cn(
+          "shrink-0 text-right tabular-nums font-bold whitespace-nowrap",
+          bold ? "text-[#082154]" : "text-slate-900"
+        )}
+      >
         {value}
       </span>
     </div>

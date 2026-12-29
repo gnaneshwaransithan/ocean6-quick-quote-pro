@@ -96,6 +96,8 @@ export interface QuoteCalculationInput {
 
   // Override reference date for deterministic tests (defaults to today in IST)
   referenceTodayISO?: string;
+  // Relaxed date rule when editing existing quotations (never alters New Quote default)
+  allowPastCheckInDate?: boolean;
 }
 
 export interface PricingRuleContext {
@@ -338,7 +340,7 @@ export function calculateQuotation(
 
   if (!checkInParsed) {
     errors.push({ field: "checkInDate", message: "Invalid check-in date." });
-  } else if (input.checkInDate <= todayISO) {
+  } else if (!input.allowPastCheckInDate && input.checkInDate <= todayISO) {
     errors.push({
       field: "checkInDate",
       message: "Check-in date must be tomorrow or later.",

@@ -19,7 +19,18 @@ export async function GET(
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
-  const quote = await prisma.quotation.findUnique({ where: { id } });
+  const quote = await prisma.quotation
+    .findUnique({
+      where: { id },
+      include: { stayDays: { orderBy: [{ stayDate: "asc" }, { dayNumber: "asc" }] } },
+    })
+    .catch(async (err: { name?: string; code?: string }) => {
+      if (err?.name === "PrismaClientValidationError" || err?.code === "P2021") {
+        const base = await prisma.quotation.findUnique({ where: { id } });
+        return base ? { ...base, stayDays: [] } : null;
+      }
+      throw err;
+    });
   if (!quote) {
     return NextResponse.json({ error: "Quotation not found." }, { status: 404 });
   }
@@ -74,6 +85,14 @@ export async function GET(
     finalPayable: Number(quote.finalPayable),
     perPersonWithGst: Number(quote.perPersonWithGst),
     specialRemarks: quote.specialRemarks,
+    stayDays: quote.stayDays.map((sd, idx) => ({
+      dayNumber: idx + 1,
+      stayDate: toISODateUTC(sd.stayDate),
+      destination: sd.destination,
+      propertyName: sd.propertyName,
+      roomType: sd.roomType,
+      notes: sd.notes,
+    })),
     validityHours: quote.validityHours,
     contactNumbers:
       typeof snap.contactNumbers === "string"
@@ -93,12 +112,14 @@ export async function GET(
   );
 
   const filename = `Ocean6-Quotation-${sanitizeFilenamePart(quote.quoteId)}-${sanitizeFilenamePart(quote.guestName)}.pdf`;
+  const { searchParams } = new URL(_request.url);
+  const disposition = searchParams.get("inline") === "1" ? "inline" : "attachment";
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Content-Disposition": `${disposition}; filename="${filename}"`,
       "Cache-Control": "no-store",
     },
   });

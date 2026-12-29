@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiRole } from "@/lib/auth/session";
 import { blackoutRuleSchema } from "@/lib/validation/schemas";
-import { logAudit } from "@/lib/pricing-loader";
+import { invalidatePricingConfigCache, logAudit } from "@/lib/pricing-loader";
 import { parseISODateUTC } from "@/lib/utils/format";
 
 export async function PATCH(
@@ -73,6 +73,7 @@ export async function PATCH(
     afterJson: updated,
   });
 
+  invalidatePricingConfigCache();
   return NextResponse.json({ rule: updated });
 }
 
@@ -102,5 +103,6 @@ export async function DELETE(
     beforeJson: existing,
   });
 
+  invalidatePricingConfigCache();
   return NextResponse.json({ success: true });
 }

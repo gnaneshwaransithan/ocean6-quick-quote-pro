@@ -1,18 +1,23 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import dynamic from "next/dynamic";
 import { BarChart3 } from "lucide-react";
 import { inputClassName, KpiCard, SectionCard } from "@/components/ui/FormPrimitives";
 import { formatINR } from "@/lib/utils/format";
+
+const ReportsCharts = dynamic(
+  () => import("@/components/reports/ReportsCharts"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="h-80 rounded-2xl border border-slate-200/80 bg-white animate-pulse" />
+        <div className="h-80 rounded-2xl border border-slate-200/80 bg-white animate-pulse" />
+      </div>
+    ),
+  }
+);
 
 interface ReportData {
   allowFinancials: boolean;
@@ -28,12 +33,19 @@ export default function ReportsPage() {
   const [data, setData] = useState<ReportData | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     const params = new URLSearchParams();
     if (from) params.set("from", from);
     if (to) params.set("to", to);
-    fetch(`/api/analytics?${params.toString()}`)
+    fetch(`/api/analytics?${params.toString()}`, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setData(d));
+      .then((d) => {
+        if (d) setData(d);
+      })
+      .catch(() => {
+        // Ignore aborted requests
+      });
+    return () => controller.abort();
   }, [from, to]);
 
   return (
@@ -73,38 +85,17 @@ export default function ReportsPage() {
             <KpiCard label="Total Quotes" value={data.summary.totalQuotations ?? 0} accent="navy" />
             <KpiCard label="Confirmed" value={data.summary.confirmedBookings ?? 0} accent="emerald" />
             <KpiCard label="Conversion" value={`${data.summary.conversionRate ?? 0}%`} accent="teal" />
-            <KpiCard label="Expired / Lost" value={`${data.summary.expiredQuotations ?? 0} / ${data.summary.lostQuotations ?? 0}`} accent="rose" />
+            <KpiCard
+              label="Expired / Lost"
+              value={`${data.summary.expiredQuotations ?? 0} / ${data.summary.lostQuotations ?? 0}`}
+              accent="rose"
+            />
           </div>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <SectionCard title="Top Destinations">
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.popularDestinations}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="count" fill="#082154" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </SectionCard>
-
-            <SectionCard title="Accommodation Mix">
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.popularCategories}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="count" fill="#f5a623" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </SectionCard>
-          </div>
+          <ReportsCharts
+            popularDestinations={data.popularDestinations}
+            popularCategories={data.popularCategories}
+          />
 
           {data.allowFinancials && (
             <SectionCard title="Sales Executive Performance">

@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiRole, requireApiSession } from "@/lib/auth/session";
-import { loadPricingConfigFromDb, logAudit } from "@/lib/pricing-loader";
+import {
+  invalidatePricingConfigCache,
+  loadPricingConfigFromDb,
+  logAudit,
+} from "@/lib/pricing-loader";
 import { pricingSettingsUpdateSchema } from "@/lib/validation/schemas";
 
 export async function GET() {
@@ -224,7 +228,8 @@ export async function PATCH(request: Request) {
       }
     }
 
-    const refreshed = await loadPricingConfigFromDb();
+    invalidatePricingConfigCache();
+    const refreshed = await loadPricingConfigFromDb({ skipCache: true });
     return NextResponse.json(refreshed);
   } catch (err) {
     console.error("Pricing update error:", err);

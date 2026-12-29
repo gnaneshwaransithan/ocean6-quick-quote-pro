@@ -8,6 +8,7 @@ import {
   FilePlus2,
   GitBranch,
   MessageCircle,
+  Pencil,
   Search,
 } from "lucide-react";
 import { QUOTATION_STATUS_LABELS } from "@/lib/constants/india";
@@ -42,26 +43,39 @@ export default function QuotationHistoryPage() {
   const [status, setStatus] = useState("ALL");
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const loadQuotes = useCallback(async () => {
+  const loadQuotes = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
       if (status !== "ALL") params.set("status", status);
-      const res = await fetch(`/api/quotations?${params.toString()}`);
+      const res = await fetch(`/api/quotations?${params.toString()}`, { signal });
       if (res.ok) {
         const data = await res.json();
         setQuotes(data.quotations ?? []);
       }
+    } catch (err) {
+      if ((err as { name?: string })?.name !== "AbortError") {
+        // Keep current rows on transient error
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [q, status]);
 
   useEffect(() => {
-    const timer = setTimeout(loadQuotes, 250);
-    return () => clearTimeout(timer);
-  }, [loadQuotes]);
+    const controller = new AbortController();
+    // Fetch immediately when search box is empty; debounce only while typing
+    if (!q.trim()) {
+      loadQuotes(controller.signal);
+      return () => controller.abort();
+    }
+    const timer = setTimeout(() => loadQuotes(controller.signal), 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadQuotes, q]);
 
   async function updateStatus(id: string, nextStatus: string) {
     const res = await fetch(`/api/quotations/${id}`, {
@@ -241,6 +255,13 @@ export default function QuotationHistoryPage() {
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">
+                      <Link
+                        href={`/quotes/${row.id}/edit`}
+                        title="Edit Quotation"
+                        className="rounded p-1.5 text-[#082154] hover:bg-[#EBF4FA]"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Link>
                       <a
                         href={`/api/quotations/${row.id}/pdf`}
                         title="Download PDF"

@@ -2,6 +2,15 @@ import { MEAL_PLAN_LABELS } from "@/lib/constants/india";
 import type { TransportInclusionsInput } from "@/lib/costing/engine";
 import { formatDateIN, formatINR } from "@/lib/utils/format";
 
+export interface StayDayEntry {
+  dayNumber: number;
+  stayDate: string; // YYYY-MM-DD
+  destination: string;
+  propertyName: string;
+  roomType: string;
+  notes?: string | null;
+}
+
 export interface ClientQuotationPayload {
   quoteId: string;
   quotationDate: string | Date;
@@ -34,6 +43,7 @@ export interface ClientQuotationPayload {
   finalPayable: number;
   perPersonWithGst: number;
   specialRemarks?: string | null;
+  stayDays?: StayDayEntry[];
   validityHours: number;
   contactNumbers: string;
   termsUrl: string;
@@ -182,6 +192,32 @@ export function generateClientQuotationText(
     `• Meal Plan: ${mealInfo.label}`,
     `• Transportation: ${q.vehicleCategoryName} (${q.vehicleType})`,
     `• Number of Vehicles: ${q.vehicleCount}`,
+  ];
+
+  if (q.stayDays && q.stayDays.length > 0) {
+    const monthsUpper = [
+      "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+      "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ];
+    const fmtDayDate = (iso: string) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+      if (!m) return formatDateIN(iso);
+      return `${m[3]} ${monthsUpper[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
+    };
+    const orderedDays = [...q.stayDays].sort(
+      (a, b) => a.stayDate.localeCompare(b.stayDate) || a.dayNumber - b.dayNumber
+    );
+    lines.push("", b("DAY-WISE TRAVEL & STAY ITINERARY"));
+    orderedDays.forEach((sd, idx) => {
+      lines.push("", b(`DAY ${idx + 1} - ${fmtDayDate(sd.stayDate)}`));
+      if (sd.destination?.trim()) lines.push(`• Destination: ${sd.destination.trim()}`);
+      if (sd.propertyName?.trim()) lines.push(`• Hotel: ${sd.propertyName.trim()}`);
+      if (sd.roomType?.trim()) lines.push(`• Room: ${sd.roomType.trim()}`);
+      if (sd.notes?.trim()) lines.push(`• Plan: ${sd.notes.trim()}`);
+    });
+  }
+
+  lines.push(
     "",
     b("PACKAGE COST:"),
     `• Total Package Cost: ${formatINR(q.netQuotation)}`,
@@ -194,8 +230,8 @@ export function generateClientQuotationText(
     ...inclusions.map((i) => `• ${i}`),
     "",
     b("TOUR EXCLUDES:"),
-    ...exclusions.map((e) => `• ${e}`),
-  ];
+    ...exclusions.map((e) => `• ${e}`)
+  );
 
   if (q.specialRemarks && q.specialRemarks.trim().length > 0) {
     lines.push("", b("SPECIAL REMARKS:"), q.specialRemarks.trim());

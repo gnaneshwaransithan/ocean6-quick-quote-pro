@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiRole, requireApiSession } from "@/lib/auth/session";
 import { blackoutRuleSchema } from "@/lib/validation/schemas";
-import { logAudit } from "@/lib/pricing-loader";
+import { invalidatePricingConfigCache, logAudit } from "@/lib/pricing-loader";
 import { parseISODateUTC } from "@/lib/utils/format";
 
 export async function GET() {
@@ -60,6 +60,7 @@ export async function POST(request: Request) {
       afterJson: rule,
     });
 
+    invalidatePricingConfigCache();
     return NextResponse.json({ rule }, { status: 201 });
   } catch (err) {
     console.error("Create blackout error:", err);

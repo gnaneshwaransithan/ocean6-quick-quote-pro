@@ -43,6 +43,33 @@ export const transportInclusionsSchema = z.object({
   interstateTaxes: z.boolean().default(false),
 });
 
+export const stayDayItemSchema = z.object({
+  id: z.string().optional(),
+  stayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid stay date."),
+  destination: z.string().trim().max(160).default(""),
+  propertyName: z.string().trim().max(180).default(""),
+  roomType: z.string().trim().max(120).default(""),
+  notes: z.string().trim().max(400).optional().nullable(),
+});
+
+export const masterStayDataCreateSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("destination"),
+    name: z.string().trim().min(2, "Destination name is required.").max(160),
+    stateName: z.string().trim().max(120).optional().nullable(),
+  }),
+  z.object({
+    type: z.literal("property"),
+    name: z.string().trim().min(2, "Hotel / property name is required.").max(180),
+    destinationName: z.string().trim().max(160).optional().default(""),
+    defaultRoomType: z.string().trim().max(120).optional().nullable(),
+  }),
+  z.object({
+    type: z.literal("roomType"),
+    name: z.string().trim().min(2, "Room type name is required.").max(120),
+  }),
+]);
+
 export const quotationPayloadSchema = z.object({
   guestName: z.string().trim().min(2, "Guest name is required.").max(160),
   countryCode: z.string().trim().min(2).max(6).default("+91"),
@@ -88,6 +115,7 @@ export const quotationPayloadSchema = z.object({
   }),
 
   additionalCosts: z.array(additionalCostItemSchema).default([]),
+  stayDays: z.array(stayDayItemSchema).default([]),
   discountType: z.enum(["NONE", "FIXED", "PERCENTAGE"]).default("NONE"),
   discountValue: z.coerce.number().min(0).default(0),
 

@@ -269,6 +269,19 @@ describe("Ocean6 Holidays – Quick Quote Pro Costing & Business Rules (All 25 C
       baseInput({ checkInDate: "2027-03-10", checkOutDate: "2027-03-10" })
     );
     expect(sameDay.valid).toBe(false);
+
+    // Edit workflow allows past check-in dates while recalculating accurately
+    const editPast = calculateQuotation(
+      baseInput({
+        checkInDate: "2026-12-20",
+        checkOutDate: "2026-12-24",
+        referenceTodayISO: "2026-12-29",
+        allowPastCheckInDate: true,
+      })
+    );
+    expect(editPast.valid).toBe(true);
+    expect(editPast.nights).toBe(4);
+    expect(editPast.days).toBe(5);
   });
 
   it("Case 16: Year-crossing blackout dates (3–8 Jan blackout, 6–10 Jan regular)", () => {
@@ -441,6 +454,48 @@ describe("Ocean6 Holidays – Quick Quote Pro Costing & Business Rules (All 25 C
       finalPayable: 38062.5,
       perPersonWithGst: 9515.63,
       specialRemarks: "Early check-in subject to hotel availability.",
+      stayDays: [
+        {
+          dayNumber: 1,
+          stayDate: "2027-01-05",
+          destination: "Kochi",
+          propertyName: "Grand Hyatt Kochi Bolgatty",
+          roomType: "Deluxe Room",
+          notes: "Arrival and local sightseeing.",
+        },
+        {
+          dayNumber: 2,
+          stayDate: "2027-01-06",
+          destination: "Munnar",
+          propertyName: "Munnar Resort",
+          roomType: "Premium Room",
+          notes: "Transfer from Kochi to Munnar.",
+        },
+        {
+          dayNumber: 3,
+          stayDate: "2027-01-07",
+          destination: "Munnar",
+          propertyName: "Munnar Resort",
+          roomType: "Premium Room",
+          notes: "Munnar sightseeing.",
+        },
+        {
+          dayNumber: 4,
+          stayDate: "2027-01-08",
+          destination: "Thekkady",
+          propertyName: "Thekkady Resort",
+          roomType: "Deluxe Room",
+          notes: "Transfer and sightseeing.",
+        },
+        {
+          dayNumber: 5,
+          stayDate: "2027-01-09",
+          destination: "Thekkady",
+          propertyName: "",
+          roomType: "",
+          notes: "Checkout and airport drop.",
+        },
+      ],
       validityHours: 48,
       contactNumbers: "+91 98743 61951 / +91 98742 84569",
       termsUrl: "https://www.ocean6holidays.com/faqs",

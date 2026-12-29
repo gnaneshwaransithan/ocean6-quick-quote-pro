@@ -226,8 +226,7 @@ export async function POST(request: Request) {
       blackoutRuleNames: calc.blackoutRuleNames,
     };
 
-    const created = await prisma.quotation.create({
-      data: {
+    const baseCreateData = {
         quoteId,
         version: 1,
         rootQuoteId: quoteId,
@@ -328,11 +327,46 @@ export async function POST(request: Request) {
         expiresAt,
         specialRemarks: d.specialRemarks || null,
         createdById: session.userId,
-      },
-      include: {
-        createdBy: { select: { id: true, name: true, email: true, role: true } },
-      },
-    });
+    };
+
+    const created = await prisma.quotation
+      .create({
+        data: {
+          ...baseCreateData,
+          ...(d.stayDays.length > 0
+            ? {
+                stayDays: {
+                  create: [...d.stayDays]
+                    .sort((a, b) => a.stayDate.localeCompare(b.stayDate))
+                    .map((sd, idx) => ({
+                      dayNumber: idx + 1,
+                      stayDate: parseISODateUTC(sd.stayDate) ?? new Date(),
+                      destination: sd.destination,
+                      propertyName: sd.propertyName,
+                      roomType: sd.roomType,
+                      notes: sd.notes ?? null,
+                    })),
+                },
+              }
+            : {}),
+        },
+        include: {
+          createdBy: { select: { id: true, name: true, email: true, role: true } },
+          stayDays: { orderBy: [{ stayDate: "asc" }, { dayNumber: "asc" }] },
+        },
+      })
+      .catch(async (err: { name?: string; code?: string }) => {
+        if (err?.name === "PrismaClientValidationError" || err?.code === "P2021") {
+          const base = await prisma.quotation.create({
+            data: baseCreateData,
+            include: {
+              createdBy: { select: { id: true, name: true, email: true, role: true } },
+            },
+          });
+          return { ...base, stayDays: [] };
+        }
+        throw err;
+      });
 
     await logAudit({
       actorId: session.userId,
@@ -353,8 +387,23 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
-  } catch (err) {
+  } catch (err: unknown) {
     console.error("Create quotation error:", err);
-    return NextResponse.json({ error: "Failed to save quotation." }, { status: 500 });
+    const prismaErr = err as { code?: string; name?: string; message?: string };
+    const detail =
+      prismaErr?.code === "P2002"
+        ? "Duplicate quotation reference conflict. Please retry saving."
+        : prismaErr?.code === "P2003"
+          ? "Account or guest reference not found. Please sign in again."
+          : prismaErr?.code === "P2021"
+            ? "Database table missing. Please run `npm run prisma:deploy`."
+            : prismaErr?.code === "P1001"
+              ? "Cannot reach PostgreSQL database server."
+              : prismaErr?.code
+                ? `Database error (${prismaErr.code}). Failed to save quotation.`
+                : prismaErr?.name === "PrismaClientValidationError"
+                  ? "Prisma client is out of date. Please restart `npm run dev`."
+                  : "Failed to save quotation.";
+    return NextResponse.json({ error: detail }, { status: 500 });
   }
 }

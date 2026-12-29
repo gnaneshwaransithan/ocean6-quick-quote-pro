@@ -25,7 +25,18 @@ export async function POST(
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
-  const quote = await prisma.quotation.findUnique({ where: { id } });
+  const quote = await prisma.quotation
+    .findUnique({
+      where: { id },
+      include: { stayDays: { orderBy: [{ stayDate: "asc" }, { dayNumber: "asc" }] } },
+    })
+    .catch(async (err: { name?: string; code?: string }) => {
+      if (err?.name === "PrismaClientValidationError" || err?.code === "P2021") {
+        const base = await prisma.quotation.findUnique({ where: { id } });
+        return base ? { ...base, stayDays: [] } : null;
+      }
+      throw err;
+    });
   if (!quote) {
     return NextResponse.json({ error: "Quotation not found." }, { status: 404 });
   }
@@ -78,6 +89,14 @@ export async function POST(
       finalPayable: Number(quote.finalPayable),
       perPersonWithGst: Number(quote.perPersonWithGst),
       specialRemarks: quote.specialRemarks,
+      stayDays: quote.stayDays.map((sd, idx) => ({
+        dayNumber: idx + 1,
+        stayDate: toISODateUTC(sd.stayDate),
+        destination: sd.destination,
+        propertyName: sd.propertyName,
+        roomType: sd.roomType,
+        notes: sd.notes,
+      })),
       validityHours: quote.validityHours,
       contactNumbers:
         typeof snap.contactNumbers === "string"
@@ -125,7 +144,18 @@ export async function PATCH(
   const body = await request.json();
   const shareLogId = typeof body.shareLogId === "string" ? body.shareLogId : null;
 
-  const quote = await prisma.quotation.findUnique({ where: { id } });
+  const quote = await prisma.quotation
+    .findUnique({
+      where: { id },
+      include: { stayDays: { orderBy: [{ stayDate: "asc" }, { dayNumber: "asc" }] } },
+    })
+    .catch(async (err: { name?: string; code?: string }) => {
+      if (err?.name === "PrismaClientValidationError" || err?.code === "P2021") {
+        const base = await prisma.quotation.findUnique({ where: { id } });
+        return base ? { ...base, stayDays: [] } : null;
+      }
+      throw err;
+    });
   if (!quote) {
     return NextResponse.json({ error: "Quotation not found." }, { status: 404 });
   }

@@ -28,23 +28,38 @@ export default function GuestDatabasePage() {
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const loadGuests = useCallback(async () => {
+  const loadGuests = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/guests?q=${encodeURIComponent(q.trim())}`);
+      const res = await fetch(`/api/guests?q=${encodeURIComponent(q.trim())}`, {
+        signal,
+      });
       if (res.ok) {
         const data = await res.json();
         setGuests(data.guests ?? []);
       }
+    } catch (err) {
+      if ((err as { name?: string })?.name !== "AbortError") {
+        // Keep current rows on transient error
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [q]);
 
   useEffect(() => {
-    const t = setTimeout(loadGuests, 250);
-    return () => clearTimeout(t);
-  }, [loadGuests]);
+    const controller = new AbortController();
+    // Fetch immediately on mount/empty search; debounce only while typing
+    if (!q.trim()) {
+      loadGuests(controller.signal);
+      return () => controller.abort();
+    }
+    const t = setTimeout(() => loadGuests(controller.signal), 250);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
+  }, [loadGuests, q]);
 
   return (
     <div className="space-y-5">
