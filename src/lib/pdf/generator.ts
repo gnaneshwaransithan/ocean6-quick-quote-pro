@@ -8,11 +8,12 @@ import {
 import { MEAL_PLAN_LABELS } from "@/lib/constants/india";
 import { formatDateIN } from "@/lib/utils/format";
 
-// Brand palette derived from Ocean6 Holidays logo
-const NAVY = rgb(0.03, 0.13, 0.33);       // #082154
+// Brand palette sampled directly from public/ocean6-logo.png
+const NAVY = rgb(0.004, 0.137, 0.365);    // #01235D (logo blue)
 const OCEAN = rgb(0.04, 0.43, 0.60);      // #0B6E99
 const TEAL = rgb(0.05, 0.60, 0.65);       // #0E9AA7
-const AMBER = rgb(0.96, 0.65, 0.14);      // #F5A623
+const AMBER = rgb(0.980, 0.776, 0.114);   // #FAC61D (logo gold)
+const GOLD_BG = rgb(0.996, 0.955, 0.812); // #FEF4CF (mild light yellow-gold tint from logo)
 const CORAL = rgb(0.75, 0.25, 0.25);      // Exclusions bullet
 const TEXT_DARK = rgb(0.11, 0.16, 0.23);  // #1E293B
 const TEXT_MUTED = rgb(0.39, 0.45, 0.55); // #64748B
@@ -140,21 +141,21 @@ export async function generateQuotationPdfBuffer(
       y: y - 22,
       width: CONTENT_WIDTH,
       height: 22,
-      color: NAVY,
+      color: GOLD_BG,
     });
     page.drawRectangle({
       x: MARGIN_X,
       y: y - 22,
       width: 4.5,
       height: 22,
-      color: AMBER,
+      color: NAVY,
     });
     page.drawText(title, {
       x: MARGIN_X + 12,
       y: y - 14.8,
       size: 10.2,
       font: fontBold,
-      color: WHITE,
+      color: NAVY,
     });
     y -= 28;
   };
@@ -394,7 +395,19 @@ export async function generateQuotationPdfBuffer(
         height: headerH,
         color: BG_DAY_HEAD,
       });
-      page.drawText(`DAY ${idx + 1}  —  ${formatDayDateUpper(sd.stayDate)}`, {
+      // Derive Check-in – Check-out date range (no Day 1 / Day 2 label)
+      const checkInLabel = formatDayDateUpper(sd.stayDate);
+      const nextDateIso =
+        sd.checkOutDate?.trim() ||
+        orderedDays[idx + 1]?.stayDate ||
+        payload.checkOutDate;
+      const hasRange =
+        Boolean(nextDateIso) && nextDateIso.trim() !== sd.stayDate.trim();
+      const cardHeading = hasRange
+        ? `${checkInLabel}  -  ${formatDayDateUpper(nextDateIso)}`
+        : checkInLabel;
+
+      page.drawText(cardHeading, {
         x: MARGIN_X + 13,
         y: cardBottom + bodyH + 7,
         size: 10,

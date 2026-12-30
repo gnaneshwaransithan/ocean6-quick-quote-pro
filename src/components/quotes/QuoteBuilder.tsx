@@ -520,6 +520,17 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
           "stayDaysIncomplete",
           "Click 'Add Day' to add at least one stay entry before continuing."
         );
+      } else if (checkOutDate) {
+        const latestCheckOut = stayDays.reduce((max, sd) => {
+          const out = sd.checkOutDate || sd.stayDate;
+          return out > max ? out : max;
+        }, "");
+        if (latestCheckOut < checkOutDate) {
+          addErr(
+            "stayDaysIncomplete",
+            `Stay plan must cover up to your check-out date (${formatDateIN(checkOutDate)}). Currently covered up to ${formatDateIN(latestCheckOut)}. Click 'Add Day' to add the remaining stay.`
+          );
+        }
       }
 
       for (const sd of stayDays) {
@@ -731,6 +742,7 @@ export function QuoteBuilder({ pricingConfig, userRole, initialQuote }: BuilderP
         .map((sd, idx) => ({
           dayNumber: idx + 1,
           stayDate: sd.stayDate,
+          checkOutDate: sd.checkOutDate || null,
           destination: sd.destination.trim(),
           propertyName: sd.propertyName.trim(),
           roomType: sd.roomType.trim(),

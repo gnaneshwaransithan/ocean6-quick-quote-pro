@@ -4,7 +4,8 @@ import { formatDateIN, formatINR } from "@/lib/utils/format";
 
 export interface StayDayEntry {
   dayNumber: number;
-  stayDate: string; // YYYY-MM-DD
+  stayDate: string; // YYYY-MM-DD (Check-in Date)
+  checkOutDate?: string | null; // YYYY-MM-DD (Check-out Date)
   destination: string;
   propertyName: string;
   roomType: string;
@@ -209,7 +210,17 @@ export function generateClientQuotationText(
     );
     lines.push("", b("DAY-WISE TRAVEL & STAY ITINERARY"));
     orderedDays.forEach((sd, idx) => {
-      lines.push("", b(`DAY ${idx + 1} - ${fmtDayDate(sd.stayDate)}`));
+      const checkInLabel = fmtDayDate(sd.stayDate);
+      const nextDateIso =
+        sd.checkOutDate?.trim() ||
+        orderedDays[idx + 1]?.stayDate ||
+        q.checkOutDate;
+      const hasRange =
+        Boolean(nextDateIso) && nextDateIso.trim() !== sd.stayDate.trim();
+      const heading = hasRange
+        ? `${checkInLabel} - ${fmtDayDate(nextDateIso)}`
+        : checkInLabel;
+      lines.push("", b(heading));
       if (sd.destination?.trim()) lines.push(`• Destination: ${sd.destination.trim()}`);
       if (sd.propertyName?.trim()) lines.push(`• Hotel: ${sd.propertyName.trim()}`);
       if (sd.roomType?.trim()) lines.push(`• Room: ${sd.roomType.trim()}`);

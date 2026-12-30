@@ -314,8 +314,13 @@ export function DayWiseStayPlan({
         warnings.push(`${heading} is missing destination, hotel/property, or room type.`);
       }
     }
+    if (checkOutDate && !tripEndCovered) {
+      warnings.push(
+        `Stay plan must cover up to your check-out date (${formatDateIN(checkOutDate)}). Currently covered up to ${formatDateIN(latestCheckOut)}. Click 'Add Day' to add the remaining stay.`
+      );
+    }
     return Array.from(new Set(warnings));
-  }, [stayDays, checkInDate, checkOutDate]);
+  }, [stayDays, checkInDate, checkOutDate, tripEndCovered, latestCheckOut]);
 
   return (
     <SectionCard
